@@ -7,6 +7,9 @@
 #  为什么需要它：Cloudflare 免费隧道每次启动地址都不一样，而 GitHub Pages
 #  上的页面是静态的，必须知道后端地址。这个脚本把"拿地址→改配置→推送"
 #  三步自动串起来，你只要双击一次。
+#
+#  推送走 SSH 部署密钥（data\_gh_ed25519），不需要令牌，也不会因网络抖动
+#  走 https 失败。
 # ============================================================================
 
 $ErrorActionPreference = 'Stop'
@@ -18,7 +21,8 @@ if (Test-Path $gitCmd) { $env:PATH = "$gitCmd;$env:PATH" }
 
 $repo  = 'gtxyl051127-star/meihua-quote'
 $pages = 'https://gtxyl051127-star.github.io/meihua-quote/'
-$tokenFile = Join-Path $root 'data\_gh_token.txt'
+$key   = Join-Path $root 'data\_gh_ed25519'
+$known = Join-Path $root 'data\_known_hosts'
 
 function Say($msg, $color = 'White') { Write-Host $msg -ForegroundColor $color }
 
@@ -28,13 +32,13 @@ Say '  梅花伞 · 一键上线（后端 + 公网 + 发布）' Cyan
 Say '============================================' Cyan
 Say ''
 
-# ---------- 1. 检查令牌 ----------
-if (-not (Test-Path $tokenFile)) {
-  Say "[错误] 找不到 $tokenFile" Red
-  Say '       这是推送用的 GitHub 令牌，丢了就没法自动更新页面。' Red
+# ---------- 1. 检查部署密钥 ----------
+if (-not (Test-Path $key)) {
+  Say "[错误] 找不到部署密钥 $key" Red
+  Say '       没有它就没法自动更新线上页面。请把密钥文件放回 data 目录。' Red
   exit 1
 }
-$token = (Get-Content $tokenFile -Raw).Trim()
+$env:GIT_SSH_COMMAND = "ssh -i `"$key`" -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=`"$known`""
 
 # ---------- 2. 起后端 ----------
 $running = $false
@@ -47,6 +51,7 @@ if ($running) {
   Say '[1/4] 后端已在运行，跳过启动' Green
 } else {
   Say '[1/4] 启动后端 ...' Yellow
+  # 允许 GitHub Pages 跨域访问接口；不加这个，线上页面登录会被浏览器拦掉
   $env:CORS_ORIGINS = 'https://gtxyl051127-star.github.io'
   Start-Process -FilePath 'node' -ArgumentList 'server.js' `
     -WorkingDirectory $root -WindowStyle Hidden `
@@ -73,29 +78,47 @@ Get-Process cloudflared -ErrorAction SilentlyContinue | ForEach-Object {
 }
 Start-Sleep -Milliseconds 500
 
-$logFile = Join-Path $root 'data\_tunnel.log'
-if (Test-Path $logFile) { Remove-Item $logFile -Force }
-
 $cf = Join-Path $root 'data\cloudflared.exe'
 if (-not (Test-Path $cf)) { Say "      [错误] 找不到 $cf" Red; exit 1 }
 
-$proc = Start-Process -FilePath $cf `
-  -ArgumentList 'tunnel','--url','http://127.0.0.1:8080','--no-autoupdate' `
-  -WorkingDirectory $root -WindowStyle Hidden `
-  -RedirectStandardOutput $logFile -RedirectStandardError "$logFile.err" -PassThru
+$logFile = Join-Path $root 'data\_tunnel.log'
+Remove-Item $logFile, "$logFile.err" -Force -ErrorAction SilentlyContinue
 
 $url = $null
-for ($i = 0; $i -lt 40; $i++) {
-  Start-Sleep -Milliseconds 800
-  foreach ($f in @($logFile, "$logFile.err")) {
-    if (Test-Path $f) {
-      $m = Select-String -Path $f -Pattern 'https://[a-z0-9-]+\.trycloudflare\.com' -AllMatches -ErrorAction SilentlyContinue
-      if ($m) { $url = $m.Matches[0].Value; break }
+# Cloudflare 免费隧道对同一网络有频率限制，撞上 429 时等一会儿再试，最多 5 轮
+for ($round = 1; $round -le 5; $round++) {
+  $proc = Start-Process -FilePath $cf `
+    -ArgumentList 'tunnel','--url','http://127.0.0.1:8080','--no-autoupdate' `
+    -WorkingDirectory $root -WindowStyle Hidden `
+    -RedirectStandardOutput $logFile -RedirectStandardError "$logFile.err" -PassThru
+
+  for ($i = 0; $i -lt 45; $i++) {
+    Start-Sleep -Milliseconds 900
+    foreach ($f in @($logFile, "$logFile.err")) {
+      if (Test-Path $f) {
+        $m = Select-String -Path $f -Pattern 'https://[a-z0-9-]+\.trycloudflare\.com' -AllMatches -ErrorAction SilentlyContinue
+        if ($m) { $url = $m.Matches[0].Value; break }
+      }
     }
+    if ($url) { break }
+    if ((Test-Path "$logFile.err") -and (Select-String -Path "$logFile.err" -Pattern 'status 429' -Quiet -ErrorAction SilentlyContinue)) { break }
   }
+
   if ($url) { break }
+
+  $limited = (Test-Path "$logFile.err") -and (Select-String -Path "$logFile.err" -Pattern 'status 429' -Quiet -ErrorAction SilentlyContinue)
+  Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+  if ($limited) {
+    $wait = 60 * $round
+    Say "      Cloudflare 限流（429），等 $wait 秒后重试（第 $round/5 轮）" Yellow
+    Start-Sleep -Seconds $wait
+    Remove-Item $logFile, "$logFile.err" -Force -ErrorAction SilentlyContinue
+  } else {
+    Say '      没抓到隧道地址，看 data\_tunnel.log*' Red
+    exit 1
+  }
 }
-if (-not $url) { Say '      没抓到隧道地址，看 data\_tunnel.log*' Red; exit 1 }
+if (-not $url) { Say '      试了 5 轮仍被限流，过 10 分钟再跑一次本脚本即可' Red; exit 1 }
 Say "      隧道地址：$url" Green
 
 # 等隧道真正可用
@@ -130,10 +153,15 @@ try {
   $dirty = git status --porcelain -- assets/config.js
   if ($dirty) {
     git -c user.name=meihua -c user.email=meihua@users.noreply.github.com commit -q -m "更新后端地址：$url" -- assets/config.js 2>$null | Out-Null
-    $remote = "https://x-access-token:$token@github.com/$repo.git"
-    git push -q $remote main 2>&1 | Out-Null
-    if ($LASTEXITCODE -eq 0) { Say '      已推送，GitHub Actions 正在重新发布（约 40 秒）' Green }
-    else { Say '      推送失败，检查令牌是否过期' Red }
+    $pushed = $false
+    for ($i = 1; $i -le 4; $i++) {
+      git push -q "git@github.com:$repo.git" main 2>&1 | Out-Null
+      if ($LASTEXITCODE -eq 0) { $pushed = $true; break }
+      Say "      推送失败，第 $i 次重试 ..." Yellow
+      Start-Sleep -Seconds 5
+    }
+    if ($pushed) { Say '      已推送，GitHub Actions 正在重新发布（约 40 秒）' Green }
+    else { Say '      推送失败，请检查网络后手动跑一次 git push' Red }
   } else {
     Say '      没有改动，无需推送' DarkGray
   }
@@ -148,7 +176,7 @@ Say ''
 Say '重要提醒：' Yellow
 Say '  · 这台电脑必须一直开着、这个脚本窗口别关，别人才能访问。' Yellow
 Say '  · 每次重启电脑都要重新跑一次本脚本（隧道地址会变，脚本会自动更新）。' Yellow
-Say "  · 业务员登录：工号 1024 / 密码 8888   管理员：admin / admin888" Yellow
+Say '  · 业务员登录：工号 1024 / 密码 8888   管理员：admin / admin888' Yellow
 Say '  · 上线前务必改掉演示密码。' Yellow
 Say ''
 Say "（隧道进程 PID $($proc.Id)，关闭窗口不会停它；要停请用任务管理器结束 cloudflared.exe）" DarkGray
