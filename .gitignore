@@ -40,8 +40,7 @@ data/shot/
 data/_shot.cjs
 data/_dbg.cjs
 data/_tok.txt
-data/_v_*.png
-data/_shot_*.png
+data/_*.png
 data/_edge_*/
 
 # ---------------- 大体积二进制 / 本地工具 ----------------
