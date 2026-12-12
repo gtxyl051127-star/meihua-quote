@@ -11,5 +11,7 @@
  *   https://你的用户名.github.io/仓库名/?api=https://meihua-api.onrender.com
  * ========================================================================== */
 window.PLUM_CONFIG = {
-  apiBase: ''
+  // 当前填的是 Cloudflare 临时隧道地址（电脑关机/重启就会变）。
+  // 换成固定的服务器域名后改这一行即可，其余代码不用动。
+  apiBase: 'https://autos-nomination-sort-subscriber.trycloudflare.com'
 };
