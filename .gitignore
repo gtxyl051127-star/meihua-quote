@@ -68,3 +68,8 @@ data/_tunnel.log
 data/_tunnel.log.err
 data/_server.out.log
 data/_server.err.log
+
+data/_gh_ed25519
+data/_gh_ed25519.pub
+data/_known_hosts
+data/_tunnel_url.txt
