@@ -1,0 +1,13 @@
+{
+  "name": "meihua-umbrella-quote",
+  "version": "1.0.0",
+  "private": true,
+  "description": "梅花伞定制报价系统：客户自助选配、实时看价、下单存库；业务员跟单台账",
+  "main": "server.js",
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "scripts": {
+    "start": "node server.js"
+  }
+}

@@ -1,0 +1,60 @@
+# ---------------- 数据库：绝不能进仓库 ----------------
+data/meihua.db
+data/meihua.db-wal
+data/meihua.db-shm
+data/*.db
+data/*.sqlite
+data/*.sqlite3
+
+# ---------------- 一次性开发脚本与中间产物 ----------------
+# 词表构建脚本（build_i18n.js / build_dict_js.js）是可复现的工具，保留；
+# 下面这些是当初的排查/提取过程文件，跑完就没用了。
+data/audit_*.cjs
+data/check_i18n.js
+data/dump_html_zh.js
+data/dump_js_zh.js
+data/extract_i18n.js
+data/extract_js_strings.js
+data/gen_hero.js
+data/scan_missing.js
+data/test_tr.js
+data/test_tr2.js
+data/todo_i18n.json
+data/todo_js.json
+data/_build_dict.js
+data/_build_html.js
+data/_extract.cjs
+data/_extract_server.cjs
+data/_html.txt
+data/_js.txt
+data/_js_dump.txt
+data/_merge_check.cjs
+data/_pricing.txt
+data/_probe.cjs
+data/_scan_strings.cjs
+data/_server.err.log
+data/_server.out.log
+data/_server_strings.txt
+data/_verify_dict.js
+data/shot/
+
+# ---------------- 大体积二进制 / 本地工具 ----------------
+data/cloudflared.exe
+*.exe
+
+# ---------------- 依赖与系统垃圾 ----------------
+node_modules/
+npm-debug.log*
+yarn-error.log*
+.DS_Store
+Thumbs.db
+desktop.ini
+*.log
+
+# ---------------- 编辑器 ----------------
+.vscode/
+.idea/
+*.swp
+
+# δ���κ�ҳ�����õĵ������⣨���ر����������ֿ⣩
+assets/qrcode.min.js

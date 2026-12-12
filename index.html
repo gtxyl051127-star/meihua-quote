@@ -1,0 +1,880 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>梅花伞 · 定制报价系统 | 客户自助选配 · 业务员跟单</title>
+<link rel="stylesheet" href="assets/styles.css">
+</head>
+<body data-role="" data-view="config">
+
+<!-- ===================== 登录 / 身份入口 ===================== -->
+<div class="gate" id="gate">
+  <div class="gate-art" aria-hidden="true">
+    <svg viewBox="0 0 320 360" class="gate-umbrella">
+      <defs>
+        <linearGradient id="canopy" x1="0" y1="0" x2="0.35" y2="1">
+          <stop offset="0%" stop-color="#d4554a"/>
+          <stop offset="55%" stop-color="#b83a30"/>
+          <stop offset="100%" stop-color="#7d1714"/>
+        </linearGradient>
+        <linearGradient id="shaftG" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0%" stop-color="#8b5f34"/>
+          <stop offset="45%" stop-color="#c79a63"/>
+          <stop offset="100%" stop-color="#6d4325"/>
+        </linearGradient>
+        <radialGradient id="goldG" cx="0.35" cy="0.3" r="0.8">
+          <stop offset="0%" stop-color="#f2dfa8"/>
+          <stop offset="60%" stop-color="#c9a24a"/>
+          <stop offset="100%" stop-color="#8e6a24"/>
+        </radialGradient>
+      </defs>
+      <ellipse cx="160" cy="342" rx="64" ry="9" fill="#7d1714" opacity=".08"/>
+      <path d="M160 58c72 0 132 54 132 128
+               0 0-66-14-132-14S28 186 28 186C28 112 88 58 160 58Z" fill="url(#canopy)"/>
+      <path d="M28 186c33 10 66 10 66 10s33 0 66-4 66-16 66-16" fill="none" stroke="rgba(0,0,0,.18)" stroke-width="1.4"/>
+      <g stroke="rgba(255,255,255,.22)" stroke-width="1.2" fill="none">
+        <path d="M160 58v122"/>
+        <path d="M160 180c-24-2-44-8-66-16"/>
+        <path d="M160 180c24-2 44-8 66-16"/>
+        <path d="M94 178c-24-30-38-64-44-96"/>
+        <path d="M226 178c24-30 38-64 44-96"/>
+      </g>
+      <path d="M160 58c72 0 132 54 132 128" fill="none" stroke="#5f110f" stroke-width="2"/>
+      <path d="M160 58C88 58 28 112 28 186c31 9 62 11 62 11" fill="none" stroke="#5f110f" stroke-width="2"/>
+      <path d="M92 92c-22 20-36 44-42 68 8-30 24-52 42-68Z" fill="#fff" opacity=".14"/>
+      <circle cx="160" cy="50" r="7" fill="url(#goldG)"/>
+      <rect x="157.6" y="56" width="4.8" height="8" rx="2" fill="#a8842f"/>
+      <rect x="156.4" y="58" width="7.2" height="238" rx="3.6" fill="url(#shaftG)"/>
+      <path d="M160 292c0 20 2 32 0 42" fill="none" stroke="url(#shaftG)" stroke-width="7.4" stroke-linecap="round"/>
+      <path d="M160 296c0 24-10 40-26 40-9 0-14-6-14-14" fill="none" stroke="#6d4325" stroke-width="11" stroke-linecap="round"/>
+      <path d="M160 296c0 24-10 40-26 40-9 0-14-6-14-14" fill="none" stroke="#946239" stroke-width="4" stroke-linecap="round" opacity=".55"/>
+      <circle cx="120" cy="322" r="3.4" fill="#4d2d17"/>
+    </svg>
+  </div>
+
+  <div class="gate-card">
+    <div class="gate-top">
+      <div class="gate-brand">
+        <svg class="gate-mark" viewBox="0 0 40 40" aria-hidden="true">
+          <path d="M20 5c9.6 0 17 7 17 16.4 0 0-8.4-1.9-17-1.9S3 21.4 3 21.4C3 12 10.4 5 20 5Z" fill="currentColor"/>
+          <rect x="18.6" y="21" width="2.8" height="12.5" rx="1.4" fill="#8b5f34"/>
+          <path d="M20 32.5c0 3-1.3 4.6-3.4 4.6" fill="none" stroke="#8b5f34" stroke-width="2.6" stroke-linecap="round"/>
+          <circle cx="20" cy="4.4" r="1.8" fill="#c9a24a"/>
+        </svg>
+        <div>
+          <strong>梅花伞</strong>
+          <span>定制报价系统</span>
+        </div>
+      </div>
+      <div class="lang-switch lang-switch-gate" data-i18n-skip role="group" aria-label="语言 / Language">
+        <button type="button" data-lang="zh" title="简体中文">中文</button>
+        <button type="button" data-lang="en" title="English">EN</button>
+      </div>
+    </div>
+
+    <div class="gate-tabs" role="tablist">
+      <button type="button" class="gate-tab active" data-tab="customer" role="tab">我是客户</button>
+      <button type="button" class="gate-tab" data-tab="rep" role="tab">我是业务员</button>
+      <button type="button" class="gate-tab" data-tab="admin" role="tab">我是管理员</button>
+    </div>
+
+    <p class="gate-tip" id="gateTip">用手机号登录，首次使用会自动开通账号。登录后即可自由挑选材质、实时看价、生成报价单。</p>
+
+    <div class="gate-modes" id="gateModes">
+      <button type="button" class="gate-mode active" data-mode="login">登录</button>
+      <button type="button" class="gate-mode" data-mode="register">注册新账号</button>
+    </div>
+
+    <form class="gate-form" id="gateForm" autocomplete="on">
+      <label class="field">
+        <span class="field-label" id="accLabel">手机号 / 邮箱<i>*</i></span>
+        <input type="text" id="accInput" maxlength="80" placeholder="手机号或邮箱，例如 13800000001 / li@qq.com">
+      </label>
+      <label class="field">
+        <span class="field-label">密码<i>*</i></span>
+        <input type="password" id="pwdInput" maxlength="32" placeholder="登录密码（新注册至少 6 位）">
+      </label>
+
+      <div class="gate-new" id="gateNew">
+        <label class="field">
+          <span class="field-label">称呼</span>
+          <input type="text" id="regName" maxlength="12" placeholder="例如：王小姐">
+        </label>
+        <label class="field">
+          <span class="field-label">公司 / 单位</span>
+          <input type="text" id="regCompany" maxlength="40" placeholder="例如：杭州云栖文创有限公司">
+        </label>
+        <label class="field">
+          <span class="field-label" id="regExtraLabel">另一项联系方式（可不填）</span>
+          <input type="text" id="regEmail" maxlength="80" placeholder="填了手机号可再留邮箱，两者都能登录">
+        </label>
+      </div>
+
+      <p class="gate-err" id="gateErr"></p>
+      <button class="btn primary gate-submit" type="submit" id="btnLogin">登录 / 进入系统</button>
+    </form>
+
+    <p class="gate-demo">
+      演示账号 — 客户：手机 13800000001 或邮箱 wang@qq.com，密码 8888 · 业务员：工号 1024、2088、3007，密码 8888 · 管理员：admin / admin888
+    </p>
+  </div>
+</div>
+
+<!-- ===================== 顶部导航 ===================== -->
+<header class="topbar screen-only">
+  <div class="wrap topbar-inner">
+    <div class="brand">
+      <svg class="brand-mark" viewBox="0 0 40 40" aria-hidden="true">
+        <path d="M20 5c9.6 0 17 7 17 16.4 0 0-8.4-1.9-17-1.9S3 21.4 3 21.4C3 12 10.4 5 20 5Z" fill="currentColor"/>
+        <rect x="18.6" y="21" width="2.8" height="12.5" rx="1.4" fill="#8b5f34"/>
+        <path d="M20 32.5c0 3-1.3 4.6-3.4 4.6" fill="none" stroke="#8b5f34" stroke-width="2.6" stroke-linecap="round"/>
+        <circle cx="20" cy="4.4" r="1.8" fill="#c9a24a"/>
+      </svg>
+      <div>
+        <strong>梅花伞</strong>
+        <span>定制报价系统</span>
+      </div>
+    </div>
+    <div class="topbar-right">
+      <nav class="topnav" id="topNav">
+        <button type="button" class="nav-btn active" data-view="config" id="navConfig">下单</button>
+        <button type="button" class="nav-btn" data-view="mine" data-only="customer">我的报价单</button>
+        <button type="button" class="nav-btn" data-view="ledger" data-only="rep">报价跟单台</button>
+        <button type="button" class="nav-btn" data-view="orders" data-only="admin">全部订单</button>
+        <button type="button" class="nav-btn" data-view="staff" data-only="admin">业务员管理</button>
+        <button type="button" class="nav-btn" data-view="notice">定制须知</button>
+      </nav>
+      <div class="lang-switch lang-switch-top" data-i18n-skip role="group" aria-label="语言 / Language">
+        <button type="button" data-lang="zh" title="简体中文">中文</button>
+        <button type="button" data-lang="en" title="English">EN</button>
+      </div>
+      <button class="who-chip" id="whoChip" type="button" title="账户信息">
+        <span class="who-dot" id="whoDot">?</span>
+        <span class="who-txt">
+          <b id="whoName">未登录</b>
+          <i id="whoMeta">—</i>
+        </span>
+        <span class="role-badge" id="whoRole">—</span>
+      </button>
+      <button class="btn ghost btn-sm" type="button" id="btnLogout">退出</button>
+    </div>
+  </div>
+</header>
+
+<!-- ===================== 头图 ===================== -->
+<section class="hero screen-only" data-view-block="config">
+  <div class="wrap hero-inner">
+    <div class="hero-copy">
+      <p class="eyebrow" id="heroEyebrow">定制伞 · 在线即时报价</p>
+      <h1>九个部位，一处一处挑，<em>价格跟着手指走</em></h1>
+      <p class="lede">
+        伞面、伞骨、伞杆、伞头、伞珠、开收机构、扎带标签、包装礼盒 —— 逐项可选，
+        换一样，单价、货款、一次性费用立刻重算；挑满意了，一键生成带编号的报价单。
+      </p>
+      <div class="hero-stats">
+        <div><b>9</b><span>处可定制部位</span></div>
+        <div><b>60+</b><span>材质与工艺选项</span></div>
+        <div><b>5</b><span>档数量系数</span></div>
+        <div><b>24h</b><span>报价单出具</span></div>
+      </div>
+    </div>
+    <div class="hero-art" aria-hidden="true">
+      <svg viewBox="0 0 400 440">
+        <defs>
+          <linearGradient id="heroCanopy" x1="0.08" y1="0" x2="0.82" y2="1">
+            <stop offset="0%" stop-color="#e6685b"/>
+            <stop offset="34%" stop-color="#bd3b31"/>
+            <stop offset="100%" stop-color="#6b0f0f"/>
+          </linearGradient>
+          <linearGradient id="heroShaft" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0%" stop-color="#7d5329"/>
+            <stop offset="40%" stop-color="#d8b07b"/>
+            <stop offset="100%" stop-color="#5f3a1f"/>
+          </linearGradient>
+          <radialGradient id="heroGold" cx="0.34" cy="0.26" r="0.86">
+            <stop offset="0%" stop-color="#fbf1d2"/>
+            <stop offset="52%" stop-color="#c9a24a"/>
+            <stop offset="100%" stop-color="#855f1c"/>
+          </radialGradient>
+          <radialGradient id="heroGlow" cx="0.5" cy="0.34" r="0.6">
+            <stop offset="0%" stop-color="#f6dad4" stop-opacity=".55"/>
+            <stop offset="100%" stop-color="#f6dad4" stop-opacity="0"/>
+          </radialGradient>
+          <clipPath id="heroClip"><path d="M 200 56 Q 104 90 50 196 Q 55.7 195.6 61.4 213.2 Q 77.7 211.5 93.9 227.8 Q 118.3 223.7 142.6 237.6 Q 171.3 230.3 200 241 Q 228.7 230.3 257.4 237.6 Q 281.8 223.7 306.1 227.8 Q 322.4 211.5 338.6 213.2 Q 344.3 195.6 350 196 Q 296 90 200 56 Z"/></clipPath>
+        </defs>
+
+        <circle cx="200" cy="188" r="150" fill="url(#heroGlow)"/>
+
+        <g fill="none" stroke="#b08d4f" stroke-linecap="round">
+          <circle cx="200" cy="196" r="168" stroke="#b08d4f" stroke-width="1" opacity="0.22"/>
+          <circle cx="200" cy="196" r="180" stroke="#b08d4f" stroke-width="1" opacity="0.3" stroke-dasharray="1 7"/>
+          <path d="M 200 364 L 200 376"/>
+          <path d="M 308 324.7 L 311.8 329.3"/>
+          <path d="M 365.4 225.2 L 371.4 226.2"/>
+          <path d="M 345.5 112 L 355.9 106"/>
+          <path d="M 257.5 38.1 L 259.5 32.5"/>
+          <path d="M 142.5 38.1 L 140.5 32.5"/>
+          <path d="M 54.5 112 L 44.1 106"/>
+          <path d="M 34.6 225.2 L 28.6 226.2"/>
+          <path d="M 92 324.7 L 88.2 329.3"/>
+        </g>
+
+        <ellipse cx="200" cy="406" rx="96" ry="9" fill="#7d1714" opacity=".12"/>
+
+        <rect x="196.4" y="184" width="7.2" height="192" rx="3.6" fill="url(#heroShaft)"/>
+
+        <path d="M 200 56 Q 104 90 50 196 Q 55.7 195.6 61.4 213.2 Q 77.7 211.5 93.9 227.8 Q 118.3 223.7 142.6 237.6 Q 171.3 230.3 200 241 Q 228.7 230.3 257.4 237.6 Q 281.8 223.7 306.1 227.8 Q 322.4 211.5 338.6 213.2 Q 344.3 195.6 350 196 Q 296 90 200 56 Z" fill="url(#heroCanopy)"/>
+        <g clip-path="url(#heroClip)">
+            <path d="M 200 56 L -17.5 196 L 200 316 Z" fill="#ffffff" opacity="0.07"/>
+            <path d="M 200 56 L -0.9 221 L 200 316 Z" fill="#38090a" opacity="0.14"/>
+            <path d="M 200 56 L 46.2 242.1 L 200 316 Z" fill="#ffffff" opacity="0.07"/>
+            <path d="M 200 56 L 116.8 256.3 L 200 316 Z" fill="#38090a" opacity="0.14"/>
+            <path d="M 200 56 L 200 261.3 L 200 316 Z" fill="#ffffff" opacity="0.07"/>
+            <path d="M 200 56 L 283.2 256.3 L 200 316 Z" fill="#38090a" opacity="0.14"/>
+            <path d="M 200 56 L 353.8 242.1 L 200 316 Z" fill="#ffffff" opacity="0.07"/>
+            <path d="M 200 56 L 400.9 221 L 200 316 Z" fill="#38090a" opacity="0.14"/>
+            <path d="M 200 56 L 417.5 196 L 200 316 Z" fill="#ffffff" opacity="0.07"/>
+          <g stroke="#4a0b09" stroke-width="1.5" opacity=".4" fill="none" stroke-linecap="round">
+            <path d="M 200 56 L 14 196"/>
+            <path d="M 200 56 L 28.2 217.4"/>
+            <path d="M 200 56 L 68.5 235.5"/>
+            <path d="M 200 56 L 128.8 247.6"/>
+            <path d="M 200 56 L 200 251.8"/>
+            <path d="M 200 56 L 271.2 247.6"/>
+            <path d="M 200 56 L 331.5 235.5"/>
+            <path d="M 200 56 L 371.8 217.4"/>
+            <path d="M 200 56 L 386 196"/>
+          </g>
+          <path d="M 200 56 Q 104 90 50 196 L 92 136 Q 146 82 200 68 Z" fill="#ffffff" opacity=".13"/>
+        </g>
+        <path d="M 200 56 Q 104 90 50 196 Q 55.7 195.6 61.4 213.2 Q 77.7 211.5 93.9 227.8 Q 118.3 223.7 142.6 237.6 Q 171.3 230.3 200 241 Q 228.7 230.3 257.4 237.6 Q 281.8 223.7 306.1 227.8 Q 322.4 211.5 338.6 213.2 Q 344.3 195.6 350 196 Q 296 90 200 56 Z" fill="none" stroke="#4a0b09" stroke-width="2.2" stroke-linejoin="round"/>
+          <circle cx="50" cy="196" r="2.7" fill="url(#heroGold)"/>
+          <circle cx="61.4" cy="213.2" r="2.7" fill="url(#heroGold)"/>
+          <circle cx="93.9" cy="227.8" r="2.7" fill="url(#heroGold)"/>
+          <circle cx="142.6" cy="237.6" r="2.7" fill="url(#heroGold)"/>
+          <circle cx="200" cy="241" r="2.7" fill="url(#heroGold)"/>
+          <circle cx="257.4" cy="237.6" r="2.7" fill="url(#heroGold)"/>
+          <circle cx="306.1" cy="227.8" r="2.7" fill="url(#heroGold)"/>
+          <circle cx="338.6" cy="213.2" r="2.7" fill="url(#heroGold)"/>
+          <circle cx="350" cy="196" r="2.7" fill="url(#heroGold)"/>
+
+        <circle cx="200" cy="46" r="9" fill="url(#heroGold)"/>
+        <rect x="197.2" y="54" width="5.6" height="10" rx="2.8" fill="#9c7a2b"/>
+
+        <path d="M 200 362 c 0 6 0 8 0 10" fill="none" stroke="url(#heroShaft)" stroke-width="7" stroke-linecap="round"/>
+        <path d="M 200 372 c 0 22 -11 34 -27 34 -9 0 -14 -6 -14 -13" fill="none" stroke="#5f3a1f" stroke-width="13" stroke-linecap="round"/>
+        <path d="M 200 372 c 0 22 -11 34 -27 34 -9 0 -14 -6 -14 -13" fill="none" stroke="#b0824f" stroke-width="4.6" stroke-linecap="round" opacity=".5"/>
+
+        <path d="M 346 198 C 364 214 360 214 367 222" fill="none" stroke="#8a5b2c" stroke-width="1.7" stroke-linecap="round" opacity=".9"/>
+        <g transform="rotate(9 338 236)">
+          <path d="M 368 220 L 374 238" stroke="#8a5b2c" stroke-width="1.6" fill="none"/>
+          <rect x="296" y="236" width="84" height="106" rx="7" fill="#fdfbf4" stroke="#d9cdb4" stroke-width="1.2"/>
+          <rect x="303" y="243" width="70" height="92" rx="4" fill="none" stroke="#c9a24a" stroke-width="1" stroke-dasharray="3 3" opacity=".75"/>
+          <circle cx="338" cy="245" r="2.6" fill="#efe7d4" stroke="#c9a24a" stroke-width="1"/>
+          <text x="310" y="282" font-family="Georgia, 'Times New Roman', serif" font-size="30" fill="#a8251f" font-weight="700">¥</text>
+          <path d="M 334 276 h 32" stroke="#7d1a16" stroke-width="1.6" opacity=".55"/>
+          <path d="M 334 282 h 22" stroke="#7d1a16" stroke-width="1.6" opacity=".3"/>
+          <g fill="#c9bfa9">
+            <rect x="310" y="292" width="56" height="2.6" rx="1.3"/>
+            <rect x="310" y="299" width="44" height="2.6" rx="1.3"/>
+          </g>
+          <rect x="309" y="316" width="2.6" height="14" fill="#43301c" opacity=".55"/><rect x="315.4" y="316" width="1.3" height="14" fill="#43301c" opacity=".55"/><rect x="321.8" y="316" width="1.3" height="14" fill="#43301c" opacity=".55"/><rect x="328.2" y="316" width="2.6" height="14" fill="#43301c" opacity=".55"/><rect x="334.6" y="316" width="1.3" height="14" fill="#43301c" opacity=".55"/><rect x="341" y="316" width="1.3" height="14" fill="#43301c" opacity=".55"/><rect x="347.4" y="316" width="2.6" height="14" fill="#43301c" opacity=".55"/><rect x="353.8" y="316" width="1.3" height="14" fill="#43301c" opacity=".55"/><rect x="360.2" y="316" width="1.3" height="14" fill="#43301c" opacity=".55"/>
+          <circle cx="364" cy="323" r="5" fill="#a8251f" opacity=".8"/>
+        </g>
+      </svg>
+
+    </div>
+  </div>
+</section>
+
+<!-- ===================== 主体：选配 + 报价 ===================== -->
+<main class="wrap layout screen-only view" id="config" data-view-block="config">
+
+  <div class="config">
+
+    <section class="panel" data-step="1">
+      <div class="panel-head">
+        <h2><i>01</i>伞型</h2>
+        <p>决定基础价位、起订量与后面可选的机构</p>
+      </div>
+      <div class="group">
+        <div class="opt-grid type-grid" id="g-type"></div>
+        <p class="hint" id="h-type"></p>
+      </div>
+    </section>
+
+    <section class="panel" data-step="2">
+      <div class="panel-head">
+        <h2><i>02</i>伞面布与印刷</h2>
+        <p>伞布影响质感与防水，印刷工艺决定画面表现力</p>
+      </div>
+      <div class="group">
+        <div class="group-label">伞面布<span class="tag">必选</span></div>
+        <div class="opt-grid fabric-grid" id="g-fabric"></div>
+        <p class="hint" id="h-fabric"></p>
+      </div>
+      <div class="group">
+        <div class="group-label">印刷工艺</div>
+        <div class="opt-grid print-grid" id="g-print"></div>
+      </div>
+      <div class="group inline-2">
+        <div>
+          <div class="group-label">印色数量</div>
+          <div class="seg" id="g-printColors"></div>
+        </div>
+        <div>
+          <div class="group-label">印刷面</div>
+          <div class="seg" id="g-printSides"></div>
+        </div>
+      </div>
+      <p class="hint" id="h-print"></p>
+    </section>
+
+    <section class="panel" data-step="3">
+      <div class="panel-head">
+        <h2><i>03</i>伞骨</h2>
+        <p>骨料决定抗风与重量，骨数决定伞面圆整度</p>
+      </div>
+      <div class="group">
+        <div class="group-label">伞骨材质</div>
+        <div class="opt-grid" id="g-ribs"></div>
+      </div>
+      <div class="group">
+        <div class="group-label">骨数</div>
+        <div class="seg" id="g-ribcount"></div>
+      </div>
+      <p class="hint" id="h-ribs"></p>
+    </section>
+
+    <section class="panel" data-step="4">
+      <div class="panel-head">
+        <h2><i>04</i>伞杆</h2>
+        <p>中棒材质与表面处理，金属电镀色是高端感的来源</p>
+      </div>
+      <div class="group">
+        <div class="group-label">伞杆材质</div>
+        <div class="opt-grid" id="g-shaft"></div>
+      </div>
+      <div class="group">
+        <div class="group-label">表面处理</div>
+        <div class="opt-grid swatch-grid" id="g-finish"></div>
+      </div>
+      <p class="hint" id="h-shaft"></p>
+    </section>
+
+    <section class="panel" data-step="5">
+      <div class="panel-head">
+        <h2><i>05</i>伞头与伞把</h2>
+        <p>手握的第一触感，也是最容易做出品牌记忆的部分</p>
+      </div>
+      <div class="group">
+        <div class="group-label">材质</div>
+        <div class="opt-grid" id="g-handle"></div>
+      </div>
+      <div class="group">
+        <div class="group-label">形态</div>
+        <div class="seg" id="g-handleshape"></div>
+      </div>
+      <p class="hint" id="h-handle"></p>
+    </section>
+
+    <section class="panel" data-step="6">
+      <div class="panel-head">
+        <h2><i>06</i>伞帽与伞珠</h2>
+        <p>顶部伞帽与骨端伞珠，细节决定成品质感</p>
+      </div>
+      <div class="group">
+        <div class="group-label">材质</div>
+        <div class="opt-grid swatch-grid" id="g-tip"></div>
+      </div>
+      <div class="group">
+        <div class="group-label">形态</div>
+        <div class="seg" id="g-tipshape"></div>
+      </div>
+      <p class="hint" id="h-tip"></p>
+    </section>
+
+    <section class="panel" data-step="7">
+      <div class="panel-head">
+        <h2><i>07</i>开收机构</h2>
+        <p>手动最耐用，自动最方便，机构越复杂成本越高</p>
+      </div>
+      <div class="group">
+        <div class="opt-grid" id="g-opening"></div>
+      </div>
+      <p class="hint" id="h-opening"></p>
+    </section>
+
+    <section class="panel" data-step="8">
+      <div class="panel-head">
+        <h2><i>08</i>扎带 · 标签 · 包装</h2>
+        <p>收伞绑带与交付包装，礼赠场景建议做到礼盒级</p>
+      </div>
+      <div class="group">
+        <div class="group-label">收伞扎带</div>
+        <div class="seg" id="g-strap"></div>
+      </div>
+      <div class="group">
+        <div class="group-label">品牌标签</div>
+        <div class="seg" id="g-label"></div>
+      </div>
+      <div class="group">
+        <div class="group-label">包装</div>
+        <div class="opt-grid pack-grid" id="g-pack"></div>
+      </div>
+      <p class="hint" id="h-pack"></p>
+    </section>
+
+    <section class="panel" data-step="9">
+      <div class="panel-head">
+        <h2><i>09</i>数量与附加服务</h2>
+        <p>数量越多单价越低；加急与打样会影响一次性费用</p>
+      </div>
+      <div class="group">
+        <div class="group-label">采购数量<span class="tag soft" id="tierTag">1000-2999 支 · 标准价</span></div>
+        <div class="qty-row">
+          <input type="range" id="qtyRange" min="100" max="20000" step="100" value="1000" class="range">
+          <div class="qty-input">
+            <input type="number" id="qtyNum" min="1" max="200000" step="50" value="1000">
+            <span>支</span>
+          </div>
+        </div>
+        <div class="seg seg-preset" id="g-qtyPreset">
+          <button type="button" data-qty="300">300</button>
+          <button type="button" data-qty="500">500</button>
+          <button type="button" data-qty="1000">1000</button>
+          <button type="button" data-qty="3000">3000</button>
+          <button type="button" data-qty="5000">5000</button>
+          <button type="button" data-qty="10000">10000</button>
+        </div>
+      </div>
+      <div class="group">
+        <div class="group-label">附加服务</div>
+        <div class="check-list">
+          <label class="check">
+            <input type="checkbox" id="opt-sample" checked>
+            <span class="box"></span>
+            <span class="txt"><b>首件打样</b><i>220 元 / 次，确认后从货款中抵扣</i></span>
+          </label>
+          <label class="check">
+            <input type="checkbox" id="opt-rush">
+            <span class="box"></span>
+            <span class="txt"><b>加急生产</b><i>交期缩短，含加急打样，单价 +15%</i></span>
+          </label>
+          <label class="check">
+            <input type="checkbox" id="opt-design">
+            <span class="box"></span>
+            <span class="txt"><b>设计稿服务</b><i>300 元，4 版方案，含打样文件</i></span>
+          </label>
+        </div>
+      </div>
+    </section>
+
+    <!-- 客户：联系信息（默认空白，可从历史记录带入） -->
+    <section class="panel" data-step="10" id="custPanel" data-only="customer">
+      <div class="panel-head">
+        <h2><i>10</i>我的联系信息</h2>
+        <p>默认留空，请按本次订单填写；下过单的客户可在下方点选历史信息一键带入</p>
+      </div>
+      <div class="group">
+        <div class="lead-history" id="leadHistory" hidden></div>
+        <div class="lead-grid">
+          <label class="field">
+            <span class="field-label">客户 / 公司名称<i>*</i></span>
+            <input type="text" id="leadCompany" maxlength="40" placeholder="例如：杭州云栖文创有限公司">
+          </label>
+          <label class="field">
+            <span class="field-label">联系人<i>*</i></span>
+            <input type="text" id="leadContact" maxlength="20" placeholder="例如：李经理">
+          </label>
+          <label class="field">
+            <span class="field-label">手机 / 电话<i>*</i></span>
+            <input type="tel" id="leadPhone" maxlength="24" placeholder="例如：138 0000 0000">
+          </label>
+          <label class="field">
+            <span class="field-label">微信</span>
+            <input type="text" id="leadIm" maxlength="40" placeholder="选填，方便业务员加微信">
+          </label>
+          <label class="field">
+            <span class="field-label">邮箱<i>*</i></span>
+            <input type="email" id="leadEmail" maxlength="80" placeholder="QQ / 163 / 企业邮都行，如 123456@qq.com">
+          </label>
+          <label class="field">
+            <span class="field-label">交付城市</span>
+            <input type="text" id="leadCity" maxlength="20" placeholder="例如：杭州">
+          </label>
+          <label class="field">
+            <span class="field-label">期望交期</span>
+            <input type="text" id="leadDue" maxlength="20" placeholder="例如：1 月中旬前">
+          </label>
+        </div>
+        <label class="field field-full">
+          <span class="field-label">用途 / 备注</span>
+          <textarea id="leadMemo" rows="2" maxlength="160" placeholder="例如：年会礼品，需在伞面印公司 logo 与年份，需提供增值税专用发票"></textarea>
+        </label>
+      </div>
+      <p class="hint sm">这些信息会随每条报价单一起入库；业务员在台账里看到的就是这里填的内容。</p>
+    </section>
+
+    <!-- 业务员：代客录入客户信息 -->
+    <section class="panel" data-step="10" id="repLeadPanel" data-only="rep">
+      <div class="panel-head">
+        <h2><i>10</i>客户与跟单信息</h2>
+        <p>业务员代客报价时填写，生成后自动入库并挂在本人名下</p>
+      </div>
+      <div class="group">
+        <div class="lead-history" id="leadHistory2" hidden></div>
+        <div class="lead-grid">
+          <label class="field">
+            <span class="field-label">客户 / 公司名称<i>*</i></span>
+            <input type="text" id="leadCompany2" maxlength="40" placeholder="例如：杭州云栖文创有限公司">
+          </label>
+          <label class="field">
+            <span class="field-label">联系人<i>*</i></span>
+            <input type="text" id="leadContact2" maxlength="20" placeholder="例如：李经理">
+          </label>
+          <label class="field">
+            <span class="field-label">手机 / 电话<i>*</i></span>
+            <input type="tel" id="leadPhone2" maxlength="24" placeholder="例如：138 0000 0000">
+          </label>
+          <label class="field">
+            <span class="field-label">微信</span>
+            <input type="text" id="leadIm2" maxlength="40" placeholder="选填">
+          </label>
+          <label class="field">
+            <span class="field-label">邮箱<i>*</i></span>
+            <input type="email" id="leadEmail2" maxlength="80" placeholder="QQ / 163 / 企业邮都行，如 123456@qq.com">
+          </label>
+          <label class="field">
+            <span class="field-label">交付城市</span>
+            <input type="text" id="leadCity2" maxlength="20" placeholder="例如：杭州">
+          </label>
+          <label class="field">
+            <span class="field-label">期望交期</span>
+            <input type="text" id="leadDue2" maxlength="20" placeholder="例如：1 月中旬前">
+          </label>
+        </div>
+        <label class="field field-full">
+          <span class="field-label">用途 / 备注</span>
+          <textarea id="leadMemo2" rows="2" maxlength="160" placeholder="例如：年会礼品，需在伞面印公司 logo 与年份"></textarea>
+        </label>
+      </div>
+      <p class="hint sm" id="repOwnerHint">归属业务员：—（登录后自动带上本人工号）</p>
+    </section>
+  </div>
+
+  <aside class="quote-col">
+    <div class="quote-card" id="quoteCard">
+
+      <div class="preview">
+        <svg viewBox="0 0 240 200" class="prev-svg" aria-hidden="true">
+          <path id="pv-canopy" d="M120 18c42 0 76 27 84 60c-14-8-28-8-42 0c-14-8-28-8-42 0c-14-8-28-8-42 0c-14-8-28-8-42 0C44 45 78 18 120 18Z" fill="#3c4d63" stroke="rgba(0,0,0,.22)" stroke-width="1.2"/>
+          <path id="pv-ribs" d="M36 78c14-8 28-8 42 0c14-8 28-8 42 0c14-8 28-8 42 0c14-8 28-8 42 0" fill="none" stroke="rgba(0,0,0,.18)" stroke-width="1"/>
+          <line id="pv-shaft" x1="120" y1="18" x2="120" y2="158" stroke="#b9c1cc" stroke-width="3.4" stroke-linecap="round"/>
+          <path id="pv-handle" d="M120 150c0 18-8 26-18 24" fill="none" stroke="#2b2b2e" stroke-width="8" stroke-linecap="round"/>
+          <circle id="pv-tip" cx="120" cy="16" r="4" fill="#2a2a2a"/>
+        </svg>
+        <div class="prev-meta">
+          <span id="pv-type">三折伞</span>
+          <span id="pv-fabric">210T 涤纶（加密）</span>
+        </div>
+      </div>
+
+      <div class="price-block">
+        <div class="price-label">预估单价（未税）</div>
+        <div class="price-main">
+          <span class="cur">¥</span><span id="p-unit">0.00</span><span class="per">/ 支</span>
+        </div>
+        <div class="price-sub">
+          <span id="p-tier">1000-2999 支 · 标准价</span>
+          <span class="dot">·</span>
+          <span id="p-lead">交期 20-25 天</span>
+        </div>
+      </div>
+
+      <div class="breakdown">
+        <div class="bd"><span>配置合计</span><b id="p-material">¥0.00</b></div>
+        <div class="bd"><span>数量系数</span><b id="p-fac">×1.00</b></div>
+        <div class="bd" id="row-rush"><span>加急系数</span><b id="p-rush">×1.00</b></div>
+        <div class="bd total-row"><span>货款合计（<i id="p-qty">1000</i> 支）</span><b id="p-goods">¥0.00</b></div>
+        <div class="bd" id="row-onetime"><span>一次性费用</span><b id="p-onetime">¥0.00</b></div>
+        <div class="bd grand"><span>订单预估总价</span><b id="p-total">¥0.00</b></div>
+        <div class="bd small"><span>摊薄到单支</span><b id="p-amort">¥0.00</b></div>
+      </div>
+
+      <div class="onetime-list" id="onetimeList"></div>
+      <div class="warn-list" id="warnList"></div>
+
+      <div class="actions">
+        <button class="btn primary" id="btnSheet">生成报价单</button>
+        <button class="btn ghost" id="btnReset">重置</button>
+      </div>
+      <p class="lead-mini" id="leadMini">尚未填写客户信息 · 报价单必填</p>
+      <p class="fineprint">
+        * 以上为工厂出厂参考价，含常规工艺，不含税、运费与印版以外的特殊开模。
+        最终价格以正式报价单与打样确认件为准。
+      </p>
+    </div>
+  </aside>
+</main>
+
+<!-- ===================== 客户：我的报价单 ===================== -->
+<section class="wrap section screen-only view" id="mine" data-only="customer" data-view-block="mine">
+  <div class="sec-head">
+    <h2>我的报价单</h2>
+    <p>每次生成的报价单都按下单日期保存在系统里，刷新或换设备登录也还在；点开可重新打印。</p>
+  </div>
+  <div class="day-list" id="mineList"></div>
+  <p class="ledger-empty" id="mineEmpty">还没有报价单。选好配置后点「生成报价单」，这里就会按日期归档。</p>
+</section>
+
+<!-- ===================== 业务员：跟单台账 ===================== -->
+<section class="wrap section screen-only view" id="ledger" data-only="rep" data-view-block="ledger">
+  <div class="sec-head">
+    <h2>报价跟单台账</h2>
+    <p>所有客户和业务员生成的报价单都汇总在这里，按下单日期归档；点客户电话即可直接联系。</p>
+  </div>
+
+  <div class="stat-row" id="statRow">
+    <button type="button" class="stat" data-status="all"><b id="st-all">0</b><span>全部</span></button>
+    <button type="button" class="stat" data-status="new"><b id="st-new">0</b><span>待跟进</span></button>
+    <button type="button" class="stat" data-status="quoted"><b id="st-quoted">0</b><span>已报价</span></button>
+    <button type="button" class="stat" data-status="follow"><b id="st-follow">0</b><span>跟进中</span></button>
+    <button type="button" class="stat" data-status="won"><b id="st-won">0</b><span>已成单</span></button>
+    <button type="button" class="stat" data-status="lost"><b id="st-lost">0</b><span>已丢单</span></button>
+  </div>
+
+  <div class="ledger-bar">
+    <div class="ledger-who">
+      <span class="rep-dot lg" id="repDot2">?</span>
+      <div>
+        <b id="ledgerOwner">—</b>
+        <i id="ledgerScope">全部客户与业务员的报价单</i>
+      </div>
+    </div>
+    <div class="ledger-tools">
+      <input type="search" id="ledgerSearch" placeholder="搜客户 / 联系人 / 电话 / 邮箱 / 编号">
+      <label class="date-range">
+        <input type="date" id="ledgerFrom" title="起始下单日期">
+        <span>→</span>
+        <input type="date" id="ledgerTo" title="结束下单日期">
+      </label>
+      <label class="chk-inline"><input type="checkbox" id="ledgerMine"> 只看我名下</label>
+      <select id="ledgerFilter">
+        <option value="all">全部状态</option>
+        <option value="new">待跟进</option>
+        <option value="quoted">已报价</option>
+        <option value="follow">跟进中</option>
+        <option value="won">已成单</option>
+        <option value="lost">已丢单</option>
+      </select>
+      <button class="btn ghost btn-sm" type="button" id="btnLedgerExport">导出 CSV</button>
+    </div>
+  </div>
+
+  <div class="table-wrap">
+    <table class="ledger-table">
+      <thead>
+        <tr>
+          <th>报价编号</th><th>客户 / 联系人</th><th class="col-phone">联系方式</th>
+          <th class="col-cfg">配置摘要</th><th class="num">数量</th><th class="num col-unit">单价</th><th class="num col-total">总价</th>
+          <th class="col-rep">业务员</th><th>状态</th><th class="col-tm">下单时间</th><th></th>
+        </tr>
+      </thead>
+      <tbody id="ledgerBody"></tbody>
+    </table>
+    <p class="ledger-empty" id="ledgerEmpty">还没有记录。</p>
+  </div>
+</section>
+
+<!-- ===================== 管理员：全部订单 ===================== -->
+<section class="wrap section screen-only view" id="orders" data-only="admin" data-view-block="orders">
+  <div class="sec-head">
+    <h2>全部订单</h2>
+    <p>所有客户与业务员的报价单都在这里，按下单日期归档。管理员只查看，不改状态、不出报价。</p>
+  </div>
+
+  <div class="stat-row" id="aoStatRow">
+    <button type="button" class="stat active" data-status="all"><b id="ao-all">0</b><span>全部</span></button>
+    <button type="button" class="stat" data-status="new"><b id="ao-new">0</b><span>待跟进</span></button>
+    <button type="button" class="stat" data-status="quoted"><b id="ao-quoted">0</b><span>已报价</span></button>
+    <button type="button" class="stat" data-status="follow"><b id="ao-follow">0</b><span>跟进中</span></button>
+    <button type="button" class="stat" data-status="won"><b id="ao-won">0</b><span>已成单</span></button>
+    <button type="button" class="stat" data-status="lost"><b id="ao-lost">0</b><span>已丢单</span></button>
+  </div>
+
+  <div class="ledger-bar">
+    <div class="ledger-who">
+      <span class="rep-dot lg is-admin" id="aoDot">A</span>
+      <div>
+        <b>管理员视角</b>
+        <i id="aoScope">可见全部客户与业务员的订单</i>
+      </div>
+    </div>
+    <div class="ledger-tools">
+      <input type="search" id="aoSearch" placeholder="搜客户 / 联系人 / 电话 / 邮箱 / 编号">
+      <label class="date-range">
+        <input type="date" id="aoFrom" title="起始下单日期">
+        <span>→</span>
+        <input type="date" id="aoTo" title="结束下单日期">
+      </label>
+      <select id="aoRep"><option value="">全部业务员</option></select>
+      <select id="aoFilter">
+        <option value="all">全部状态</option>
+        <option value="new">待跟进</option>
+        <option value="quoted">已报价</option>
+        <option value="follow">跟进中</option>
+        <option value="won">已成单</option>
+        <option value="lost">已丢单</option>
+      </select>
+      <button class="btn ghost btn-sm" type="button" id="btnAoExport">导出 CSV</button>
+    </div>
+  </div>
+
+  <div class="table-wrap">
+    <table class="ledger-table">
+      <thead>
+        <tr>
+          <th>报价编号</th><th>客户 / 联系人</th><th class="col-phone">联系方式</th>
+          <th class="col-cfg">配置摘要</th><th class="num">数量</th><th class="num col-unit">单价</th><th class="num col-total">总价</th>
+          <th class="col-rep">业务员</th><th>状态</th><th class="col-tm">下单时间</th><th></th>
+        </tr>
+      </thead>
+      <tbody id="aoBody"></tbody>
+    </table>
+    <p class="ledger-empty" id="aoEmpty">还没有记录。</p>
+  </div>
+</section>
+
+<!-- ===================== 管理员：业务员管理 ===================== -->
+<section class="wrap section screen-only view" id="staff" data-only="admin" data-view-block="staff">
+  <div class="sec-head">
+    <h2>业务员管理</h2>
+    <p>开通、修改、停用业务员账号。停止的业务员不能再登录，但他名下的历史单据会留在台账里，账目不断档。</p>
+  </div>
+
+  <form class="staff-new" id="staffForm">
+    <label class="field">
+      <span class="field-label">姓名<i>*</i></span>
+      <input type="text" id="staffName" maxlength="12" placeholder="例如：王琳">
+    </label>
+    <label class="field">
+      <span class="field-label">工号（4 位数字）<i>*</i></span>
+      <input type="tel" id="staffCode" maxlength="4" placeholder="例如 1024">
+    </label>
+    <label class="field">
+      <span class="field-label">初始密码<i>*</i></span>
+      <input type="text" id="staffPwd" maxlength="32" value="888888" placeholder="至少 6 位">
+    </label>
+    <label class="field">
+      <span class="field-label">手机（选填）</span>
+      <input type="tel" id="staffPhone" maxlength="20" placeholder="选填">
+    </label>
+    <button class="btn primary" type="submit" id="btnStaffAdd">开通业务员</button>
+  </form>
+  <p class="staff-err" id="staffErr"></p>
+
+  <div class="table-wrap">
+    <table class="ledger-table staff-table">
+      <thead>
+        <tr>
+          <th>工号</th><th>姓名</th><th class="col-phone">手机</th>
+          <th class="num">名下订单</th><th class="num">累计金额</th><th class="col-tm">开通时间</th><th></th>
+        </tr>
+      </thead>
+      <tbody id="staffBody"></tbody>
+    </table>
+    <p class="ledger-empty" id="staffEmpty">还没有业务员账号，用上面的表单开通第一个。</p>
+  </div>
+</section>
+
+<!-- ===================== 须知 ===================== -->
+<section class="wrap section screen-only view" id="notice" data-view-block="notice">
+  <div class="sec-head">
+    <h2>定制须知</h2>
+    <p>下单前请确认以下限制，避免选到做不了的组合。</p>
+  </div>
+  <div class="notice-grid">
+    <article>
+      <h3>关于伞型与机构</h3>
+      <ul>
+        <li>折叠伞（两折 / 三折 / 五折）不能用弯钩、弯柄或木质伞杆。</li>
+        <li>全自动开收机构只做折叠伞型，直杆伞做全自动需另议。</li>
+        <li>五折伞伞面小，满版印花与烫金效果受限，建议单色丝印。</li>
+      </ul>
+    </article>
+    <article>
+      <h3>关于印刷</h3>
+      <ul>
+        <li>丝印按色计价，每色一次版费，颜色越多版费越高。</li>
+        <li>渐变、照片级画面只能热转印或数码印花。</li>
+        <li>深色布做热转印需白底打底，单价 +1.5 元。</li>
+        <li>透明布（POE / PVC）仅支持 1-2 色丝印或数码印花。</li>
+      </ul>
+    </article>
+    <article>
+      <h3>关于起订量与开模</h3>
+      <ul>
+        <li>各伞型起订量不同，低于起订量按小批量系数计价。</li>
+        <li>皮革、藤编、亚克力伞头及金属 / 木质伞珠需开模费。</li>
+        <li>500 支以下订单通常只能用标准配件库内的现成件。</li>
+      </ul>
+    </article>
+    <article>
+      <h3>关于交期与打样</h3>
+      <ul>
+        <li>常规交期 20-25 天；5000 支以上约 30-35 天。</li>
+        <li>加急 15-20 天，单价 +15%，5000 支以上需分批发货。</li>
+        <li>首件打样 220 元 / 次，加急打样 380 元 / 次。</li>
+      </ul>
+    </article>
+    <article>
+      <h3>关于账号与跟单</h3>
+      <ul>
+        <li>客户用手机号登录，报价单自动记在自己名下，可随时回看与打印。</li>
+        <li>业务员用 4 位工号登录，可查看全部客户报价单并跟进状态。</li>
+        <li>管理员用账号 admin 登录（初始密码 admin888），可查看全部订单、开通与停用业务员，不参与报价跟单。</li>
+        <li>同一账号可在多台设备同时登录，数据以服务器为准，互不覆盖。</li>
+      </ul>
+    </article>
+  </div>
+</section>
+
+<footer class="footer screen-only">
+  <div class="wrap">
+    <span>梅花伞 · 定制报价系统</span>
+    <span class="sep">|</span>
+    <span>报价口径：元 / 支，未税出厂价</span>
+    <span class="sep">|</span>
+    <span>如需含税、含运价，请在备注中说明</span>
+  </div>
+</footer>
+
+<!-- ===================== 报价单弹层 ===================== -->
+<div class="modal" id="quoteModal" aria-hidden="true">
+  <div class="modal-mask" data-close></div>
+  <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="modal-head screen-only">
+      <h3 id="modalTitle">定制报价单</h3>
+      <button class="modal-x" data-close aria-label="关闭">×</button>
+    </div>
+    <div class="sheet" id="sheetBody"><!-- JS 填充 --></div>
+    <div class="modal-foot screen-only">
+      <button class="btn ghost" id="btnBackAdjust" data-close>继续调整</button>
+      <button class="btn ghost" id="btnPrint" hidden>打印 / 存为 PDF</button>
+      <button class="btn primary" id="btnConfirm">确定下单</button>
+      <button class="btn primary" id="btnCloseDone" hidden>关闭</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script src="assets/config.js"></script>
+<script src="assets/i18n.dict.js"></script>
+<script src="assets/i18n.js"></script>
+<script src="assets/pricing.js"></script>
+<script src="assets/app.js"></script>
+</body>
+</html>

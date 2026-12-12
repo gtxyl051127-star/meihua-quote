@@ -1,0 +1,55 @@
+name: 发布前端到 GitHub Pages
+
+# 只把「前端能跑的四个文件 + 样式」发布出去：index.html + assets/
+# server.js、data/、README 这些后端和文档不会出现在线上站点里。
+on:
+  push:
+    branches: [main, master]
+    paths:
+      - 'index.html'
+      - 'assets/**'
+      - '.github/workflows/pages.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 组装站点目录
+        run: |
+          mkdir -p _site/assets
+          cp index.html _site/index.html
+          cp assets/config.js _site/assets/
+          cp assets/i18n.dict.js _site/assets/
+          cp assets/i18n.js _site/assets/
+          cp assets/pricing.js _site/assets/
+          cp assets/app.js _site/assets/
+          cp assets/styles.css _site/assets/
+          touch _site/.nojekyll
+
+      - name: 检查配置的后端地址
+        run: |
+          if grep -qE "apiBase:\s*''" assets/config.js; then
+            echo "::warning::assets/config.js 里 apiBase 还是空的。线上页面会去请求自己的 /api，登录会失败。请在 config.js 填后端地址后重新提交。"
+          fi
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deploy
+        uses: actions/deploy-pages@v4

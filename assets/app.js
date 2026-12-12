@@ -1,0 +1,1882 @@
+/* ==========================================================================
+ * 梅花伞 · 定制报价系统 —— 前端交互 (app.js)
+ * 依赖：pricing.js（window.UmbrellaPricing） + server.js 提供的 /api 接口
+ *
+ * 两种身份共用同一个页面：
+ *   customer 客户  —— 选配 → 生成报价单 → 存入「我的报价单」（按日期归档）
+ *   rep      业务员 —— 代客出单 + 「跟单台账」看全部历史报价单并联系客户
+ * ========================================================================== */
+(function () {
+  'use strict';
+
+  var P = window.UmbrellaPricing;
+  var C = P.CATALOG;
+  var state = Object.assign({}, P.DEFAULTS);
+
+  var $ = function (id) { return document.getElementById(id); };
+  /* 导出 / 复制的纯文本走 I18N 的词表（这些字符串不进 DOM，翻译引擎的
+     MutationObserver 抓不到，必须手动过一次 tr()） */
+  function T(s) {
+    var i = window.I18N;
+    return (i && i.t) ? i.t(String(s)) : String(s);
+  }
+  function langTag() {
+    var i = window.I18N;
+    return (i && i.lang === 'en') ? 'en-US' : 'zh-CN';
+  }
+  var el = function (tag, cls, html) {
+    var n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (html != null) n.innerHTML = html;
+    return n;
+  };
+  function priceTag(d) {
+    if (!d) return '<span class="opt-price free">标配</span>';
+    var txt = d > 0 ? '+' + P.money(d) : '−' + P.money(-d);
+    return '<span class="opt-price ' + (d > 0 ? 'pos' : 'neg') + '">' + txt + '</span>';
+  }
+  function signed(d) { return d ? (d > 0 ? ' +' + P.money(d) : ' −' + P.money(-d)) : ''; }
+
+  /* ===================================================================== */
+  /* 身份与接口                                                            */
+  /* ===================================================================== */
+  var TOKEN_KEY = 'plum-token-v2';
+  var STORE_KEY = 'plum-umbrella-quote-v2';
+
+  var me = null;                 // { id, role, name, phone, code, company, city }
+  var token = '';
+  var lead = {                   // 客户 / 跟单信息（两套面板共用一份）
+    company: '', contact: '', phone: '', im: '', email: '', city: '', due: '', memo: ''
+  };
+  var records = [];              // 服务端返回的报价单
+  var stats = { all: 0, new: 0, quoted: 0, follow: 0, won: 0, lost: 0 };
+  var activeRecord = null;       // 正在展示的那条记录
+  var justOrdered = false;       // 刚下单成功：展示「关闭」而非导出 PDF
+  var quoteNo = 'MH—';
+
+  function isRep() { return !!me && me.role === 'rep'; }
+  function isAdmin() { return !!me && me.role === 'admin'; }
+  function isStaff() { return isRep() || isAdmin(); }   // 能看全量单据的账号
+
+  /* 接口根地址，优先级从高到低：
+     1. URL 上的 ?api=https://xxx  —— 临时指向别的后端，不改文件
+     2. assets/config.js 里的 window.PLUM_CONFIG.apiBase —— 正式部署（GitHub Pages）填这里
+     3. 同源 '' —— 前端和接口由同一个 server.js 提供，本地/局域网/自建服务器走这条
+     4. 双击 index.html（file://）→ 兜底指向本机 8080，免得满屏 Failed to fetch */
+  var API_BASE = (function () {
+    var q = new URLSearchParams(location.search).get('api');
+    if (q) return q.replace(/\/+$/, '');
+    var cfg = window.PLUM_CONFIG;
+    if (cfg && cfg.apiBase) return String(cfg.apiBase).replace(/\/+$/, '');
+    if (location.protocol === 'file:') return 'http://127.0.0.1:8080';
+    return '';
+  })();
+
+  function api(path, opts) {
+    var o = opts || {};
+    var headers = { 'Content-Type': 'application/json' };
+    if (token) headers.Authorization = 'Bearer ' + token;
+    var url = API_BASE + '/api' + path;
+    return fetch(url, {
+      method: o.method || 'GET',
+      headers: headers,
+      body: o.body ? JSON.stringify(o.body) : undefined
+    }).catch(function (err) {
+      var e = new Error('连不上服务器（' + url + '）。请确认后端服务已启动、地址可访问；' +
+        '如果前端是部署在 GitHub Pages 上的，还要检查 assets/config.js 里的 apiBase 是否填对了后端地址。');
+      e.network = true;
+      e.cause = err;
+      throw e;
+    }).then(function (r) {
+      return r.json().catch(function () { return { ok: false, error: '服务端返回异常' }; })
+        .then(function (j) {
+          if (!r.ok || j.ok === false) {
+            var e = new Error(j.error || ('HTTP ' + r.status));
+            e.status = r.status;
+            throw e;
+          }
+          return j;
+        });
+    });
+  }
+
+  /* ===================================================================== */
+  /* 配置项定义                                                            */
+  /* ===================================================================== */
+  var PARTS = [
+    {
+      key: 'type', host: 'g-type', hint: 'h-type', build: function (it) {
+        var b = el('button', 'opt type-card');
+        b.type = 'button';
+        b.dataset.id = it.id;
+        b.innerHTML =
+          '<span class="opt-name">' + it.name + '</span>' +
+          '<span class="opt-desc">' + it.desc + '</span>' +
+          '<span class="opt-foot"><span>起订 ' + it.moq + ' 支</span><span>基价 ¥' + P.money(it.base) + '</span></span>';
+        return b;
+      },
+      hintText: function () {
+        var t = P.byId(C.TYPES, state.type);
+        return '当前伞型：' + t.name + '，起订量 ' + t.moq + ' 支；可选开收方式：' +
+          t.allowOpen.map(function (o) { return P.byId(C.OPENINGS, o).name; }).join(' / ') + '。';
+      }
+    },
+    {
+      key: 'fabric', host: 'g-fabric', hint: 'h-fabric', build: function (it) {
+        var b = el('button', 'opt fabric-card');
+        b.type = 'button';
+        b.dataset.id = it.id;
+        b.innerHTML =
+          '<span class="fabric-top"><span class="swatch-dot" style="background:' + it.sw + '"></span>' +
+          '<span class="opt-name">' + it.name + '</span></span>' +
+          '<span class="spec">' + it.spec + '</span>';
+        return b;
+      },
+      hintText: function () {
+        var f = P.byId(C.FABRICS, state.fabric);
+        return f.note + '（可用工艺：' + f.print.map(function (p) { return P.byId(C.PRINTS, p).name; }).join('、') + '）';
+      }
+    },
+    {
+      key: 'print', host: 'g-print', hint: 'h-print', build: function (it) {
+        var b = el('button', 'opt');
+        b.type = 'button';
+        b.dataset.id = it.id;
+        b.innerHTML = '<span class="opt-name">' + it.name + '</span><span class="opt-sub">' + it.note + '</span>' +
+          (it.perColor ? '<span class="opt-price pos">+' + P.money(it.perColor) + '/色</span>' : priceTag(it.d));
+        return b;
+      },
+      hintText: function () {
+        var pr = P.byId(C.PRINTS, state.print);
+        var s = pr.note;
+        if (pr.perColor) s += '；当前 ' + state.printColors + ' 色 × ' + (Number(state.printSides) === 2 ? '双面' : '单面');
+        return s;
+      }
+    },
+    {
+      key: 'ribs', host: 'g-ribs', hint: 'h-ribs', build: function (it) {
+        var b = el('button', 'opt');
+        b.type = 'button';
+        b.dataset.id = it.id;
+        b.innerHTML = '<span class="opt-name">' + it.name + '</span><span class="opt-sub">' + it.spec + '</span>' + priceTag(it.d);
+        return b;
+      },
+      hintText: function () {
+        var t = P.byId(C.TYPES, state.type);
+        var s = P.byId(C.RIBS, state.ribs).spec + ' · ' + P.byId(C.RIBCOUNTS, state.ribcount).note;
+        s += '。' + (t.folding ? '折叠伞建议 8 骨以内，骨数越多收纳越粗。' : '直杆伞可上到 12-16 骨，抗风更好。');
+        return s;
+      }
+    },
+    {
+      key: 'shaft', host: 'g-shaft', hint: 'h-shaft', build: function (it) {
+        var b = el('button', 'opt');
+        b.type = 'button';
+        b.dataset.id = it.id;
+        b.innerHTML = '<span class="opt-name">' + it.name + '</span><span class="opt-sub">' + it.spec + '</span>' + priceTag(it.d);
+        return b;
+      },
+      hintText: function () {
+        var sh = P.byId(C.SHAFTS, state.shaft);
+        var fin = P.byId(C.FINISHES, state.finish);
+        return sh.name + ' + ' + fin.name + '。' + sh.spec + (fin.id !== 'raw' ? '；电镀色差属正常工艺范围，需以样品为准。' : '。');
+      }
+    },
+    {
+      key: 'handle', host: 'g-handle', hint: 'h-handle', build: function (it) {
+        var b = el('button', 'opt');
+        b.type = 'button';
+        b.dataset.id = it.id;
+        b.innerHTML = '<span class="opt-name">' + it.name + '</span><span class="opt-sub">' + it.note + '</span>' + priceTag(it.d);
+        return b;
+      },
+      hintText: function () {
+        var hd = P.byId(C.HANDLES, state.handle);
+        var hs = P.byId(C.HANDLESHAPES, state.handleshape);
+        var special = ['leather', 'rattan', 'acrylic'].indexOf(state.handle) >= 0;
+        return hd.name + ' · ' + hs.name + '。' + hd.note +
+          (special ? '；该材质需开模（600 元），起订 500 支以上。' : '。');
+      }
+    },
+    {
+      key: 'tip', host: 'g-tip', hint: 'h-tip', build: function (it) {
+        var b = el('button', 'opt fabric-card');
+        b.type = 'button';
+        b.dataset.id = it.id;
+        b.innerHTML =
+          '<span class="fabric-top"><span class="swatch-dot" style="background:' + it.sw + '"></span>' +
+          '<span class="opt-name">' + it.name + '</span></span>' +
+          '<span class="spec">' + (it.d ? '+' + P.money(it.d) + ' 元 / 支' : '标配 · 不加价') + '</span>';
+        return b;
+      },
+      hintText: function () {
+        var tp = P.byId(C.TIPS, state.tip);
+        var ts = P.byId(C.TIPSHAPES, state.tipshape);
+        var special = ['wood', 'metal'].indexOf(state.tip) >= 0;
+        return '伞珠 ' + tp.name + ' · 形态 ' + ts.name + (special ? '；金属 / 木质伞珠需开模（600 元）。' : '。');
+      }
+    },
+    {
+      key: 'opening', host: 'g-opening', hint: 'h-opening', build: function (it) {
+        var b = el('button', 'opt');
+        b.type = 'button';
+        b.dataset.id = it.id;
+        b.innerHTML = '<span class="opt-name">' + it.name + '</span><span class="opt-sub">' + it.note + '</span>' + priceTag(it.d);
+        return b;
+      },
+      hintText: function () {
+        var op = P.byId(C.OPENINGS, state.opening);
+        return op.name + '：' + op.note + '。' +
+          (op.id === 'manual' ? '结构最简单、故障率最低，适合大批量礼品单。' : '自动机构需每支出厂测试，交期会增加 2-3 天。');
+      }
+    }
+  ];
+
+  var SEGS = [
+    {
+      key: 'ribcount', host: 'g-ribcount', list: C.RIBCOUNTS, part: 'ribcount',
+      label: function (it) { return it.name + signed(it.d); }
+    },
+    {
+      key: 'finish', host: 'g-finish', list: C.FINISHES, part: 'finish', grid: true,
+      label: function (it) {
+        return '<span class="swatch-dot" style="background:' + it.sw + ';width:12px;height:12px;display:inline-block;vertical-align:-1px;margin-right:5px"></span>' + it.name;
+      }
+    },
+    { key: 'handleshape', host: 'g-handleshape', list: C.HANDLESHAPES, part: 'handleshape', label: function (it) { return it.name; } },
+    { key: 'tipshape', host: 'g-tipshape', list: C.TIPSHAPES, part: 'tipshape', label: function (it) { return it.name; } },
+    { key: 'strap', host: 'g-strap', list: C.STRAPS, part: 'strap', label: function (it) { return it.name; } },
+    { key: 'label', host: 'g-label', list: C.LABELS, part: 'label', label: function (it) { return it.name; } }
+  ];
+
+  var PRINT_COLORS = [1, 2, 3, 4, 5, 6];
+  var PRINT_SIDES = [{ id: 1, name: '单面' }, { id: 2, name: '双面（+85%）' }];
+  var STATUS_TXT = { all: '全部', new: '待跟进', quoted: '已报价', follow: '跟进中', won: '已成单', lost: '已丢单' };
+
+  /* ===================================================================== */
+  /* 渲染选项                                                              */
+  /* ===================================================================== */
+  function buildOptionButtons() {
+    PARTS.forEach(function (part) {
+      var host = $(part.host);
+      host.innerHTML = '';
+      var src = ({
+        type: C.TYPES, fabric: C.FABRICS, print: C.PRINTS, ribs: C.RIBS,
+        shaft: C.SHAFTS, handle: C.HANDLES, tip: C.TIPS, opening: C.OPENINGS
+      })[part.key];
+      src.forEach(function (it) {
+        var b = part.build(it);
+        b.addEventListener('click', function () {
+          if (b.classList.contains('disabled')) { toast(b.dataset.reason || '该组合不可选'); return; }
+          state[part.key] = it.id;
+          sanitize();
+          sync();
+        });
+        host.appendChild(b);
+      });
+    });
+
+    SEGS.forEach(function (seg) {
+      var host = $(seg.host);
+      host.innerHTML = '';
+      seg.list.forEach(function (it) {
+        var b = el('button', seg.grid ? 'opt' : '');
+        b.type = 'button';
+        b.dataset.id = it.id;
+        b.innerHTML = seg.label(it);
+        b.addEventListener('click', function () {
+          if (b.disabled) return;
+          state[seg.key] = it.id;
+          sanitize();
+          sync();
+        });
+        host.appendChild(b);
+      });
+    });
+
+    var hc = $('g-printColors');
+    hc.innerHTML = '';
+    PRINT_COLORS.forEach(function (n) {
+      var b = el('button', '', n + ' 色');
+      b.type = 'button';
+      b.dataset.id = n;
+      b.addEventListener('click', function () { state.printColors = n; sanitize(); sync(); });
+      hc.appendChild(b);
+    });
+
+    var hs = $('g-printSides');
+    hs.innerHTML = '';
+    PRINT_SIDES.forEach(function (s) {
+      var b = el('button', '', s.name);
+      b.type = 'button';
+      b.dataset.id = s.id;
+      b.addEventListener('click', function () { state.printSides = s.id; sync(); });
+      hs.appendChild(b);
+    });
+
+    var hp = $('g-pack');
+    hp.innerHTML = '';
+    C.PACKS.forEach(function (it) {
+      var b = el('button', 'opt');
+      b.type = 'button';
+      b.dataset.id = it.id;
+      b.innerHTML = '<span class="opt-name">' + it.name + '</span>' + priceTag(it.d);
+      b.addEventListener('click', function () { state.pack = it.id; sync(); });
+      hp.appendChild(b);
+    });
+  }
+
+  /* ===================================================================== */
+  /* 收敛：把不合法选择回退到第一个可用项                                  */
+  /* ===================================================================== */
+  function firstValid(partKey, list, cfg) {
+    for (var i = 0; i < list.length; i++) {
+      if (!P.reason(state.type, partKey, list[i].id, cfg)) return list[i].id;
+    }
+    return list[0].id;
+  }
+
+  function sanitize() {
+    var map = {
+      fabric: C.FABRICS, print: C.PRINTS, ribs: C.RIBS, ribcount: C.RIBCOUNTS,
+      shaft: C.SHAFTS, finish: C.FINISHES, handle: C.HANDLES, handleshape: C.HANDLESHAPES,
+      tip: C.TIPS, tipshape: C.TIPSHAPES, opening: C.OPENINGS, strap: C.STRAPS,
+      label: C.LABELS, pack: C.PACKS
+    };
+    ['opening', 'shaft', 'finish', 'handleshape', 'ribcount', 'ribs',
+      'handle', 'tip', 'print', 'fabric'].forEach(function (k) {
+      if (!map[k]) return;
+      if (P.reason(state.type, k, state[k], state)) state[k] = firstValid(k, map[k], state);
+    });
+    var fab = P.byId(C.FABRICS, state.fabric);
+    if (fab.translucent && state.printColors > 2) state.printColors = 2;
+  }
+
+  /* ===================================================================== */
+  /* 同步 UI                                                               */
+  /* ===================================================================== */
+  function sync(softMsg) {
+    var r = P.quote(state);
+
+    PARTS.forEach(function (part) {
+      var host = $(part.host);
+      Array.prototype.forEach.call(host.children, function (b) {
+        var rsn = P.reason(state.type, part.key, b.dataset.id, state);
+        b.classList.toggle('active', state[part.key] === b.dataset.id);
+        b.classList.toggle('disabled', !!rsn);
+        if (rsn) { b.dataset.reason = rsn; b.title = rsn; } else { delete b.dataset.reason; b.removeAttribute('title'); }
+      });
+      var h = $(part.hint);
+      if (h) {
+        var ht = part.hintText();
+        if (part.key === 'fabric' || part.key === 'print') {
+          var pf = P.reason(state.type, 'fabric', state.fabric, state);
+          if (pf) { ht = pf; h.classList.add('err'); } else { h.classList.remove('err'); }
+        }
+        h.textContent = ht;
+      }
+    });
+
+    SEGS.forEach(function (seg) {
+      var host = $(seg.host);
+      Array.prototype.forEach.call(host.children, function (b) {
+        var rsn = P.reason(state.type, seg.part, b.dataset.id, state);
+        var isSegBtn = b.classList.contains('opt');
+        b.classList.toggle('active', String(state[seg.key]) === String(b.dataset.id));
+        if (isSegBtn) {
+          b.classList.toggle('disabled', !!rsn);
+          if (rsn) { b.dataset.reason = rsn; b.title = rsn; } else { delete b.dataset.reason; b.removeAttribute('title'); }
+        } else {
+          b.disabled = !!rsn;
+          b.title = rsn || '';
+        }
+      });
+    });
+
+    var pr = P.byId(C.PRINTS, state.print);
+    Array.prototype.forEach.call($('g-printColors').children, function (b) {
+      var n = Number(b.dataset.id);
+      b.classList.toggle('active', n === Number(state.printColors));
+      var blocked = !pr.perColor || (P.byId(C.FABRICS, state.fabric).translucent && n > 2);
+      b.disabled = blocked;
+      b.title = blocked ? (pr.perColor ? '透明布建议不超过 2 色' : '该工艺不支持按色数计价') : '';
+    });
+    $('g-printColors').style.opacity = pr.perColor ? 1 : .45;
+
+    Array.prototype.forEach.call($('g-printSides').children, function (b) {
+      b.classList.toggle('active', Number(state.printSides) === Number(b.dataset.id));
+      b.disabled = state.print === 'none';
+    });
+    $('g-printSides').style.opacity = state.print === 'none' ? .45 : 1;
+
+    Array.prototype.forEach.call($('g-pack').children, function (b) {
+      b.classList.toggle('active', state.pack === b.dataset.id);
+    });
+
+    $('qtyNum').value = state.qty;
+    $('qtyRange').value = Math.min(20000, Math.max(100, state.qty));
+    updateRangeFill();
+    $('opt-sample').checked = !!state.needSample;
+    $('opt-rush').checked = !!state.rush;
+    $('opt-design').checked = !!state.needDesign;
+
+    $('p-unit').textContent = P.money(r.unit);
+    $('p-material').textContent = '¥' + P.money(r.material);
+    $('p-fac').textContent = '×' + r.tier.f.toFixed(2);
+    $('p-rush').textContent = '×' + r.rushFactor.toFixed(2);
+    $('row-rush').classList.toggle('hidden', !state.rush);
+    $('p-qty').textContent = r.qty;
+    $('p-goods').textContent = '¥' + P.money(r.goods);
+    $('p-onetime').textContent = '¥' + P.money(r.oneTimeTotal);
+    $('row-onetime').classList.toggle('hidden', r.oneTimeTotal === 0);
+    $('p-total').textContent = '¥' + P.money(r.total);
+    $('p-amort').textContent = '¥' + P.money(r.amortized);
+    $('p-tier').textContent = r.tier.label + ' · ' + (r.tier.f === 1 ? '标准价' : r.tier.tip);
+    $('p-lead').textContent = '交期 ' + r.leadTime;
+    $('tierTag').textContent = r.tier.label + ' · ' + (r.tier.f === 1 ? '标准价' : r.tier.tip);
+
+    var fab = P.byId(C.FABRICS, state.fabric);
+    var fin = P.byId(C.FINISHES, state.finish);
+    var hd = P.byId(C.HANDLES, state.handle);
+    var tp = P.byId(C.TIPS, state.tip);
+    $('pv-canopy').setAttribute('fill', fab.sw);
+    $('pv-canopy').setAttribute('opacity', fab.translucent ? .55 : 1);
+    $('pv-shaft').setAttribute('stroke', fin.sw);
+    $('pv-handle').setAttribute('stroke', hd.sw);
+    $('pv-tip').setAttribute('fill', tp.sw);
+    $('pv-type').textContent = r.typeName + ' · ' + P.byId(C.HANDLESHAPES, state.handleshape).name;
+    $('pv-fabric').textContent = fab.name + ' / ' + pr.name;
+
+    var ol = $('onetimeList');
+    ol.innerHTML = '';
+    r.oneTime.forEach(function (o) {
+      var d = el('div', 'ot');
+      d.innerHTML = '<span>' + o.name + '</span><b>¥' + P.money(o.amount) + '</b>';
+      ol.appendChild(d);
+    });
+
+    var wl = $('warnList');
+    wl.innerHTML = '';
+    r.warnings.forEach(function (w) {
+      var d = el('div', 'warn ' + w.level);
+      d.innerHTML = '<span class="ic">' + (w.level === 'warn' ? '!' : 'i') + '</span><span>' + w.text + '</span>';
+      wl.appendChild(d);
+    });
+    if (softMsg) {
+      var d2 = el('div', 'warn info');
+      d2.innerHTML = '<span class="ic">i</span><span>' + softMsg + '</span>';
+      wl.appendChild(d2);
+    }
+
+    /* 配置一变，之前那份已下单的单据就不再对应当前配置，回到预览态 */
+    activeRecord = null;
+    quoteNo = '';
+    renderSheet(r);
+    saveLocal();
+  }
+
+  function updateRangeFill() {
+    var rg = $('qtyRange');
+    var pct = (Number(rg.value) - 100) / (20000 - 100) * 100;
+    rg.style.setProperty('--fill', pct + '%');
+  }
+
+  /* ===================================================================== */
+  /* 报价单表格分组                                                        */
+  /* ===================================================================== */
+  var GROUPS = [
+    {
+      title: '伞型与伞面', rows: [
+        ['伞型', function () { return P.byId(C.TYPES, state.type).name; }],
+        ['伞面布', function () { return P.byId(C.FABRICS, state.fabric).name; }],
+        ['印刷工艺', function () {
+          var p = P.byId(C.PRINTS, state.print);
+          if (p.id === 'none') return '不印刷';
+          if (p.perColor) return p.name.replace('（按色数）', '') + ' ' + state.printColors + ' 色 · ' + (Number(state.printSides) === 2 ? '双面' : '单面');
+          return p.name + ' · ' + (Number(state.printSides) === 2 ? '双面' : '单面');
+        }]
+      ]
+    },
+    {
+      title: '骨架', rows: [
+        ['伞骨', function () { return P.byId(C.RIBS, state.ribs).name + ' · ' + P.byId(C.RIBCOUNTS, state.ribcount).name; }],
+        ['伞杆', function () { return P.byId(C.SHAFTS, state.shaft).name + ' · ' + P.byId(C.FINISHES, state.finish).name; }],
+        ['开收机构', function () { return P.byId(C.OPENINGS, state.opening).name; }]
+      ]
+    },
+    {
+      title: '配件与包装', rows: [
+        ['伞头', function () { return P.byId(C.HANDLES, state.handle).name + ' · ' + P.byId(C.HANDLESHAPES, state.handleshape).name; }],
+        ['伞帽 / 伞珠', function () { return P.byId(C.TIPS, state.tip).name + ' · ' + P.byId(C.TIPSHAPES, state.tipshape).name; }],
+        ['收伞扎带', function () { return P.byId(C.STRAPS, state.strap).name; }],
+        ['品牌标签', function () { return P.byId(C.LABELS, state.label).name; }],
+        ['包装', function () { return P.byId(C.PACKS, state.pack).name; }]
+      ]
+    }
+  ];
+
+  function summarize(cfg) {
+    return [P.byId(C.TYPES, cfg.type).name,
+      P.byId(C.FABRICS, cfg.fabric).name,
+      P.byId(C.RIBS, cfg.ribs).name,
+      P.byId(C.HANDLES, cfg.handle).name,
+      P.byId(C.PACKS, cfg.pack).name].join(' · ');
+  }
+
+  /* ===================================================================== */
+  /* 客户信息                                                              */
+  /* ===================================================================== */
+  function pad2(n) { return (n < 10 ? '0' : '') + n; }
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) {
+      return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c];
+    });
+  }
+  function fmtDate(ts) {
+    var d = new Date(ts);
+    if (isNaN(d)) return '—';
+    return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+  }
+  function fmtDay(d) { return String(d || '').replace(/-/g, '/'); }
+
+  /* 邮箱规范化：客户常从微信 / Excel 粘过来，带全角＠、全角字母数字、前后空格。
+     这里统一洗一遍，全国各家邮箱（QQ、163、126、企业邮、政府/学校域名、
+     .com.cn 多级域名、手机号邮箱、中文域名）都放行，只挡明显打错的。 */
+  function normEmail(v) {
+    var s = String(v == null ? '' : v);
+    s = s.replace(/[\uFF01-\uFF5E]/g, function (ch) {
+      return String.fromCharCode(ch.charCodeAt(0) - 0xFEE0);
+    });
+    s = s.replace(/[\u3002\uFE52]/g, '.');
+    s = s.replace(/[\u3000\u00A0]/g, ' ');
+    s = s.trim().replace(/^[<（("']+|[>）)"']+$/g, '');
+    s = s.replace(/\s*@\s*/g, '@');
+    s = s.replace(/\.+$/, '');
+    return s.trim();
+  }
+  function isEmail(v) {
+    var s = normEmail(v);
+    if (!s || s.length > 100) return false;
+    if (/\s/.test(s)) return false;
+    if ((s.match(/@/g) || []).length !== 1) return false;
+    var parts = s.split('@'), name = parts[0], domain = parts[1];
+    if (!name || name.length > 64) return false;
+    if (!/^[A-Za-z0-9!#$%&'*+/=?^_`{|}~.\-\u4e00-\u9fa5]+$/.test(name)) return false;
+    if (/^\.|\.$|\.\./.test(name)) return false;
+    if (!domain || domain.indexOf('.') < 0) return false;
+    if (/^[.\-]|[.\-]$|\.\./.test(domain)) return false;
+    var labels = domain.split('.');
+    for (var i = 0; i < labels.length; i++) {
+      if (!labels[i] || labels[i].length > 63) return false;
+    }
+    var tld = labels[labels.length - 1];
+    if (!/^[A-Za-z\u4e00-\u9fa5]{2,}$/.test(tld)) return false;
+    return /^[A-Za-z0-9.\-\u4e00-\u9fa5]+$/.test(domain);
+  }
+
+  function missingLead() {
+    var miss = [];
+    if (!String(lead.company || '').trim()) miss.push('客户名称');
+    if (!String(lead.contact || '').trim()) miss.push('联系人');
+    if (!String(lead.phone || '').trim()) miss.push('联系电话');
+    var em = normEmail(lead.email);
+    if (!em) miss.push('邮箱');
+    else if (!isEmail(em)) miss.push('正确的邮箱');
+    else if (em !== lead.email) { lead.email = em; paintLead(); }   // 顺手洗掉全角字符
+    return miss;
+  }
+
+  function paintLead() {
+    var row = [
+      ['leadCompany', 'leadCompany2', 'company'],
+      ['leadContact', 'leadContact2', 'contact'],
+      ['leadPhone', 'leadPhone2', 'phone'],
+      ['leadIm', 'leadIm2', 'im'],
+      ['leadEmail', 'leadEmail2', 'email'],
+      ['leadCity', 'leadCity2', 'city'],
+      ['leadDue', 'leadDue2', 'due'],
+      ['leadMemo', 'leadMemo2', 'memo']
+    ];
+    row.forEach(function (r) {
+      [r[0], r[1]].forEach(function (id) {
+        var n = $(id);
+        if (n && n.value !== (lead[r[2]] || '')) n.value = lead[r[2]] || '';
+      });
+    });
+    paintLeadMini();
+  }
+
+  function paintLeadMini() {
+    var n = $('leadMini');
+    if (!n) return;
+    var miss = missingLead();
+    if (miss.length) {
+      n.className = 'lead-mini warn';
+      n.textContent = '尚未填写：' + miss.join('、') + ' · 报价单需要客户信息';
+    } else if (!me) {
+      n.className = 'lead-mini warn';
+      n.textContent = '请先登录后再生成报价单';
+    } else {
+      n.className = 'lead-mini ok';
+      n.textContent = isRep()
+        ? '客户信息已就绪 · 归属业务员 ' + me.name + '（' + me.code + '）'
+        : '客户信息已就绪 · 报价单将存入「我的报价单」';
+    }
+    var hint = $('repOwnerHint');
+    if (hint) hint.textContent = isRep() ? '归属业务员：' + me.name + '（工号 ' + me.code + '）' : '归属业务员：—';
+  }
+
+  function blankLead() {
+    return { company: '', contact: '', phone: '', im: '', email: '', city: '', due: '', memo: '' };
+  }
+
+  /* 历史客户信息：从本人已有的报价单里挑出不同的客户，供一键带入。
+     下单页默认全空，只有下过单的人才有历史可点。 */
+  var leadHistory = [];
+
+  function collectLeadHistory() {
+    var seen = {}, out = [];
+    /* 自己出的单排前面，其余可见的客户信息排在后面 */
+    var ordered = records.slice().sort(function (a, b) {
+      var am = me && a.repId === me.id ? 0 : 1;
+      var bm = me && b.repId === me.id ? 0 : 1;
+      return am - bm;
+    });
+    ordered.forEach(function (r) {
+      var o = {
+        company: r.company || '', contact: r.contact || '', phone: r.phone || '',
+        im: r.im || '', email: r.email || '', city: r.city || '', due: r.due || '', memo: r.memo || ''
+      };
+      if (!o.company && !o.contact && !o.phone) return;
+      /* 同一客户（公司+联系人）只留最近一条，避免同一客户因换号出现多个重复按钮 */
+      var k = (o.company + '\u0001' + o.contact).toLowerCase();
+      if (seen[k]) return;
+      seen[k] = 1;
+      out.push(o);
+    });
+    return out.slice(0, 6);
+  }
+
+  function renderLeadHistory() {
+    leadHistory = me ? collectLeadHistory() : [];
+    ['leadHistory', 'leadHistory2'].forEach(function (id) {
+      var host = $(id);
+      if (!host) return;
+      host.innerHTML = '';
+      if (!leadHistory.length) { host.hidden = true; return; }
+      host.hidden = false;
+      host.appendChild(el('span', 'lead-hist-label', isRep() ? '常用客户：' : '本账号历史客户：'));
+      leadHistory.forEach(function (o, i) {
+        var b = el('button', 'lead-hist-btn');
+        b.type = 'button';
+        b.dataset.idx = String(i);
+        b.innerHTML = '<b>' + esc(o.company || o.contact || o.phone) + '</b>' +
+          (o.company && o.contact ? '<i>' + esc(o.contact) + '</i>' : '');
+        host.appendChild(b);
+      });
+      host.appendChild(el('span', 'lead-hist-tip', '点一下带入，可继续修改'));
+    });
+  }
+
+  /* ===================================================================== */
+  /* 视图切换：下单 / 我的报价单 / 报价跟单台 / 定制须知                    */
+  /* ===================================================================== */
+  var VIEWS = ['config', 'mine', 'ledger', 'orders', 'staff', 'notice'];
+
+  /* data-only 支持逗号分隔的多角色：data-only="customer,rep" */
+  function onlyMatches(need) {
+    if (!need) return true;
+    if (!me) return false;
+    return need.split(',').map(function (s) { return s.trim(); }).indexOf(me.role) >= 0;
+  }
+
+  function viewAllowed(v) {
+    if (v === 'config') return !me || !isAdmin();      // 管理员不下单、不报价
+    if (v === 'mine') return !!me && me.role === 'customer';
+    if (v === 'ledger') return !!me && me.role === 'rep';
+    if (v === 'orders' || v === 'staff') return isAdmin();
+    return true;
+  }
+
+  function setView(v) {
+    if (VIEWS.indexOf(v) < 0) v = 'config';
+    if (!viewAllowed(v)) v = landingView();
+    document.body.dataset.view = v;
+
+    Array.prototype.forEach.call(document.querySelectorAll('[data-view-block]'), function (n) {
+      n.hidden = n.dataset.viewBlock !== v;
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('#topNav .nav-btn'), function (b) {
+      b.classList.toggle('active', b.dataset.view === v);
+    });
+    if (v !== 'config') window.scrollTo(0, 0);
+
+    if (v === 'ledger') {
+      Array.prototype.forEach.call(document.querySelectorAll('#statRow .stat'), function (s) {
+        s.classList.toggle('active', s.dataset.status === ($('ledgerFilter').value || 'all'));
+      });
+    }
+    if (v === 'orders') {
+      Array.prototype.forEach.call(document.querySelectorAll('#aoStatRow .stat'), function (s) {
+        s.classList.toggle('active', s.dataset.status === ($('aoFilter').value || 'all'));
+      });
+    }
+  }
+
+  function bindNav() {
+    Array.prototype.forEach.call(document.querySelectorAll('#topNav .nav-btn'), function (b) {
+      b.addEventListener('click', function () {
+        if (!b.classList.contains('active')) setView(b.dataset.view);
+      });
+    });
+  }
+
+  /* ===================================================================== */
+  /* 报价单文档                                                            */
+  /* ===================================================================== */
+  function renderSheet(r) {
+    var party =
+      '<div class="party">' +
+        '<div class="party-title">客户信息 / 跟单联系人</div>' +
+        '<div class="party-grid">' +
+          '<div><em>客户名称</em><b>' + esc(lead.company || '　') + '</b></div>' +
+          '<div><em>联系人</em><b>' + esc(lead.contact || '　') + '</b></div>' +
+          '<div><em>联系电话</em><b>' + esc(lead.phone || '　') + '</b></div>' +
+          '<div><em>微信</em><b>' + esc(lead.im || '　') + '</b></div>' +
+          '<div><em>邮箱</em><b>' + esc(lead.email || '　') + '</b></div>' +
+          '<div><em>交付城市</em><b>' + esc(lead.city || '　') + '</b></div>' +
+          '<div><em>期望交期</em><b>' + esc(lead.due || '　') + '</b></div>' +
+          (lead.memo ? '<div class="wide"><em>用途备注</em><b>' + esc(lead.memo) + '</b></div>' : '') +
+        '</div>' +
+      '</div>';
+
+    var rowsHtml = '';
+    GROUPS.forEach(function (g) {
+      rowsHtml += '<tr><th colspan="2" style="background:#fff;border-top:2px solid #e6e3dc;color:#a52a25">' + g.title + '</th></tr>';
+      g.rows.forEach(function (row) {
+        rowsHtml += '<tr><td style="width:34%;color:#6b7280">' + row[0] + '</td><td>' + row[1]() + '</td></tr>';
+      });
+    });
+
+    var itemRows = r.items.map(function (it) {
+      return '<tr><td>' + it.name + '</td><td style="color:#6b7280;font-size:11.5px">' + (it.sub || '—') + '</td>' +
+        '<td class="num">' + (it.amount >= 0 ? '+' : '') + P.money(it.amount) + '</td></tr>';
+    }).join('');
+
+    var otRows = r.oneTime.length
+      ? r.oneTime.map(function (o) { return '<tr><td>' + o.name + '</td><td class="num">' + P.money(o.amount) + '</td></tr>'; }).join('')
+      : '<tr><td>无</td><td class="num">0.00</td></tr>';
+
+    var owner = isRep() ? me.name + ' / ' + me.code : (me ? '客户自助报价' : '—');
+    var theDate = activeRecord && activeRecord.orderDate
+      ? fmtDay(activeRecord.orderDate)
+      : new Date().toLocaleDateString('zh-CN');
+    var isDraft = !activeRecord;
+
+    var html =
+      (isDraft
+        ? '<div class="draft-bar">' +
+            '<b>报价预览 · 尚未下单</b>' +
+            '<span>确认配置与价格无误后，点下方「确定下单」才会生成报价编号并存入系统。</span>' +
+          '</div>'
+        : (justOrdered
+          ? '<div class="done-bar">' +
+              '<b>下单成功 · 报价单编号 ' + esc(quoteNo) + '</b>' +
+              '<span>业务员会在 1 个工作日内通过电话或邮箱联系您确认细节，报价单已按今日日期归档。关闭本页即可，无需导出 PDF。</span>' +
+            '</div>'
+          : '')) +
+      '<div class="doc-head">' +
+        '<div class="doc-brand">' +
+          '<svg viewBox="0 0 40 40"><path d="M20 5c9.6 0 17 7 17 16.4 0 0-8.4-1.9-17-1.9S3 21.4 3 21.4C3 12 10.4 5 20 5Z" fill="currentColor"/>' +
+          '<rect x="18.6" y="21" width="2.8" height="12.5" rx="1.4" fill="#8b5f34"/>' +
+          '<path d="M20 32.5c0 3-1.3 4.6-3.4 4.6" fill="none" stroke="#8b5f34" stroke-width="2.6" stroke-linecap="round"/></svg>' +
+          '<div><h1>梅花伞</h1><div style="font-size:11px;color:#6b7280;letter-spacing:.16em">定制伞报价单</div></div>' +
+        '</div>' +
+        '<div class="doc-meta">' +
+          '报价编号：' + (isDraft ? '下单后生成' : quoteNo) + '<br>' +
+          '出具日期：' + theDate + '<br>' +
+          (isRep() ? '业务员：' : '报价人：') + esc(owner) + '<br>' +
+          '货币单位：人民币元（未税）' +
+        '</div>' +
+      '</div>' +
+      party +
+      '<div class="cols"><div class="col-a">' +
+        '<div class="doc-title"><b>一、定制配置</b></div>' +
+        '<table>' + rowsHtml + '</table>' +
+      '</div><div class="col-b">' +
+        '<div class="doc-title"><b>二、单价构成（元 / 支）</b></div>' +
+        '<table>' +
+          '<thead><tr><th>项目</th><th>说明</th><th class="num">单价</th></tr></thead><tbody>' + itemRows +
+          '<tr class="sum-row"><td>配置合计</td><td style="color:#6b7280;font-size:10.5px">数量系数 ×' + r.tier.f.toFixed(2) +
+          (state.rush ? ' · 加急 ×1.15' : '') + '</td><td class="num">' + P.money(r.material) + '</td></tr>' +
+          '<tr class="sum-row"><td>建议单价</td><td></td><td class="num">¥' + P.money(r.unit) + '</td></tr>' +
+        '</tbody></table>' +
+        '<div class="doc-title"><b>三、订单金额</b></div>' +
+        '<table><tbody>' +
+          '<tr><td style="width:50%">数量</td><td class="num">' + r.qty.toLocaleString(langTag()) + ' 支</td></tr>' +
+          '<tr><td>单价</td><td class="num">¥' + P.money(r.unit) + '</td></tr>' +
+          '<tr><td>货款小计</td><td class="num">¥' + P.money(r.goods) + '</td></tr>' +
+          '<tr><td>一次性费用</td><td class="num">¥' + P.money(r.oneTimeTotal) + '</td></tr>' +
+          '<tr class="sum-row"><td>订单预估总价</td><td class="num">¥' + P.money(r.total) + '</td></tr>' +
+          '<tr><td>摊薄到单支</td><td class="num">¥' + P.money(r.amortized) + '</td></tr>' +
+          '<tr><td>预估交期</td><td class="num">' + r.leadTime + '</td></tr>' +
+        '</tbody></table>' +
+        '<div class="doc-title"><b>四、一次性费用明细</b></div>' +
+        '<table><tbody>' + otRows + '</tbody></table>' +
+      '</div></div>' +
+      '<div class="note">' +
+        '<b>说明：</b>' +
+        '<div class="nts">' +
+          '<div class="nt"><i>1</i>以上为工厂出厂参考价，含常规生产工艺，不含税费、运费与特殊包装运费。</div>' +
+          '<div class="nt"><i>2</i>低于各伞型起订量时按小批量系数计价，实际以正式合同为准。</div>' +
+          '<div class="nt"><i>3</i>打样费在量产订单确认后可从货款中抵扣。</div>' +
+          '<div class="nt"><i>4</i>印刷文件请提供 AI / PDF 矢量稿，字体需转曲，出血 3mm。</div>' +
+          '<div class="nt"><i>5</i>电镀色、布料色与潘通色存在工艺色差，以双方确认样品为准。</div>' +
+          '<div class="nt"><i>6</i>本报价有效期 30 天，最终解释权归供方所有。</div>' +
+        '</div>' +
+      '</div>' +
+      '<div class="stamp">' +
+        '<span>' + (isRep() ? '业务员：' + esc(me.name) + '（' + esc(me.code) + '）' : '客户确认：______________') + '</span>' +
+        '<span>客户确认：______________</span>' +
+        '<span>日期：' + theDate + '</span>' +
+      '</div>';
+
+    $('sheetBody').innerHTML = html;
+
+    var bc = $('btnConfirm'), bp = $('btnPrint'), bd = $('btnCloseDone'), ba = $('btnBackAdjust');
+    if (bc) bc.hidden = !isDraft;                    // 草稿：确定下单
+    if (ba) ba.hidden = !isDraft;                    // 草稿：继续调整
+    if (bp) bp.hidden = isDraft || justOrdered;      // 历史单据仍可打印 / 存 PDF
+    if (bd) bd.hidden = isDraft;                     // 已落库：只留「关闭」
+  }
+
+  /* ===================================================================== */
+  /* 提示 / 弹层                                                            */
+  /* ===================================================================== */
+  var toastTimer;
+  function toast(msg) {
+    var t = $('toast');
+    t.textContent = msg;
+    t.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { t.classList.remove('show'); }, 2400);
+  }
+
+  function openModal(id) {
+    $(id).classList.add('open');
+    $(id).setAttribute('aria-hidden', 'false');
+    document.body.style.overflow = 'hidden';
+  }
+  function closeModal(id) {
+    $(id).classList.remove('open');
+    $(id).setAttribute('aria-hidden', 'true');
+    document.body.style.overflow = '';
+  }
+
+  /* ===================================================================== */
+  /* 登录                                                                  */
+  /* ===================================================================== */
+  var gateRole = 'customer';
+  var gateMode = 'login';        // login | register
+
+  /* 三种身份的登录口径：客户手机号或邮箱、业务员 4 位工号、管理员账号名 */
+  var GATE_ROLE = {
+    customer: {
+      label: '手机号 / 邮箱<i>*</i>', max: 80, ph: '手机号或邮箱，例如 13800000001 / li@qq.com',
+      login: '手机号、邮箱都能登录；第一次用请点上方「注册新账号」。',
+      reg: '手机号或邮箱填一个就能注册（也可以都填，之后两个都能登录）。注册后自动登录，报价单记在你自己名下。'
+    },
+    rep: {
+      label: '业务员工号（4 位数字）<i>*</i>', max: 4, ph: '例如 1024',
+      login: '用 4 位工号登录，登录后可查看全部客户报价单并跟进状态。'
+    },
+    admin: {
+      label: '管理员账号<i>*</i>', max: 20, ph: '例如 admin',
+      login: '管理员账号可查看全部订单、开通与停用业务员；不参与报价与跟单。'
+    }
+  };
+
+  function syncGateExtra() {
+    /* 注册时的「另一项联系方式」跟着账号框走：填手机号就提示补邮箱，反之亦然 */
+    if (gateRole !== 'customer') return;
+    var isMail = ($('accInput').value || '').indexOf('@') >= 0;
+    if ($('regExtraLabel')) $('regExtraLabel').textContent = isMail ? '补充手机号（可不填）' : '补充邮箱（可不填）';
+    if ($('regEmail')) $('regEmail').placeholder = isMail
+      ? '填了邮箱可再留手机号，两者都能登录'
+      : '填了手机号可再留邮箱，两者都能登录';
+  }
+
+  function setGateMode(mode) {
+    gateMode = mode;
+    Array.prototype.forEach.call(document.querySelectorAll('.gate-mode'), function (b) {
+      b.classList.toggle('active', b.dataset.mode === mode);
+    });
+    $('gateNew').style.display = (gateRole !== 'customer' || mode === 'login') ? 'none' : '';
+    syncGateExtra();
+    $('btnLogin').textContent = (gateRole === 'customer' && mode === 'register')
+      ? '注册并进入系统' : '登录 / 进入系统';
+    if (gateRole in GATE_ROLE) {
+      var cfg = GATE_ROLE[gateRole];
+      $('gateTip').textContent = (gateRole === 'customer' && mode === 'register') ? cfg.reg : cfg.login;
+    }
+    $('gateErr').textContent = '';
+  }
+
+  function setGateRole(role) {
+    gateRole = role;
+    Array.prototype.forEach.call(document.querySelectorAll('.gate-tab'), function (b) {
+      b.classList.toggle('active', b.dataset.tab === role);
+    });
+    var cfg = GATE_ROLE[role] || GATE_ROLE.customer;
+    /* 只有客户能自助注册，业务员由管理员开通，管理员账号唯一 */
+    $('gateModes').style.display = role === 'customer' ? '' : 'none';
+    $('accLabel').innerHTML = cfg.label;
+    var acc = $('accInput');
+    acc.value = '';
+    acc.maxLength = cfg.max;
+    acc.type = role === 'rep' ? 'tel' : 'text';
+    acc.placeholder = cfg.ph;
+    acc.inputMode = role === 'rep' ? 'numeric' : 'text';
+    $('gateTip').textContent = cfg.login;
+    $('gateErr').textContent = '';
+    if (role !== 'customer') {
+      gateMode = 'login';
+      $('gateNew').style.display = 'none';
+      $('btnLogin').textContent = '登录 / 进入系统';
+    } else {
+      setGateMode(gateMode);
+    }
+  }
+
+  function showGate(msg) {
+    $('gate').classList.add('open');
+    document.body.classList.add('locked');
+    if (msg) $('gateErr').textContent = msg;
+    setTimeout(function () { if (gateRole === 'customer') $('accInput').focus(); }, 80);
+  }
+  function hideGate() {
+    $('gate').classList.remove('open');
+    document.body.classList.remove('locked');
+    $('gateErr').textContent = '';
+  }
+
+  function doLogin() {
+    var acc = ($('accInput').value || '').trim();
+    var pwd = ($('pwdInput').value || '').trim();
+    var isEmailAcc = acc.indexOf('@') >= 0;
+    if (!acc) {
+      $('gateErr').textContent = gateRole === 'rep' ? '请填写工号'
+        : (gateRole === 'admin' ? '请填写管理员账号' : '请填写手机号或邮箱');
+      return;
+    }
+    if (!pwd) { $('gateErr').textContent = '请输入密码'; return; }
+    if (gateRole === 'rep' && !/^\d{4}$/.test(acc)) { $('gateErr').textContent = '工号需为 4 位数字'; return; }
+    if (gateRole === 'customer' && isEmailAcc && !isEmail(acc)) {
+      $('gateErr').textContent = '邮箱格式不对，请检查是否漏了 @ 或域名'; return;
+    }
+    if (gateRole === 'customer' && !isEmailAcc && !/^1\d{10}$/.test(acc.replace(/\D/g, ''))) {
+      $('gateErr').textContent = '请输入 11 位手机号，或改用邮箱登录'; return;
+    }
+
+    var registering = gateRole === 'customer' && gateMode === 'register';
+    var extra = ($('regEmail').value || '').trim();
+    if (registering) {
+      /* 新密码才要求 6 位以上；老账号的短密码照样能登录 */
+      if (pwd.length < 6) { $('gateErr').textContent = '密码至少 6 位'; return; }
+      /* 手机号注册时，另一个输入框里补的邮箱（或反过来）一起提交，两个都能登录 */
+      if (!isEmailAcc && extra && !isEmail(extra)) {
+        $('gateErr').textContent = '补充的邮箱格式不对，请检查'; return;
+      }
+      if (isEmailAcc && extra && !/^1\d{10}$/.test(extra.replace(/\D/g, ''))) {
+        $('gateErr').textContent = '补充的手机号需为 11 位'; return;
+      }
+    }
+
+    var body;
+    if (gateRole === 'rep') body = { role: 'rep', code: acc, pwd: pwd };
+    else if (gateRole === 'admin') body = { role: 'admin', code: acc, pwd: pwd };
+    else {
+      body = {
+        role: 'customer',
+        account: acc,
+        phone: isEmailAcc ? (extra || '') : acc,
+        email: isEmailAcc ? acc : (extra || ''),
+        pwd: pwd,
+        name: ($('regName').value || '').trim(),
+        company: ($('regCompany').value || '').trim()
+      };
+    }
+
+    $('btnLogin').disabled = true;
+    $('btnLogin').textContent = registering ? '注册中…' : '登录中…';
+    api(registering ? '/auth/register' : '/auth/login', { method: 'POST', body: body }).then(function (j) {
+      token = j.session.token;
+      me = j.user;
+      try { localStorage.setItem(TOKEN_KEY, token); } catch (e) { /* ignore */ }
+      afterLogin(j.created || registering);
+    }).catch(function (e) {
+      $('gateErr').textContent = e.message || '登录失败';
+    }).then(function () {
+      $('btnLogin').disabled = false;
+      $('btnLogin').textContent = gateRole === 'rep'
+        ? '登录 / 进入系统'
+        : (gateMode === 'register' ? '注册并进入系统' : '登录 / 进入系统');
+    });
+  }
+
+  function afterLogin(created) {
+    hideGate();
+    paintIdentity();
+    /* 下单页默认留空：只有历史客户信息可以一键带入，绝不预先塞当前账号的资料 */
+    lead = blankLead();
+    paintLead();
+    sync();
+    if (isAdmin()) refreshStaff();
+    refreshQuotes().then(function () {
+      renderLeadHistory();
+      setView(landingView());
+      toast(created ? '账号已开通，' + (isRep() ? '开始接单吧' : '开始选配吧')
+        : (isAdmin() ? '欢迎回来，' + me.name + '（管理员）' : '欢迎回来，' + me.name));
+    });
+  }
+
+  function landingView() {
+    if (isAdmin()) return 'orders';
+    return isRep() ? 'ledger' : 'config';
+  }
+
+  function roleText() {
+    return isAdmin() ? '管理员' : (isRep() ? '业务员' : '客户');
+  }
+
+  function paintIdentity() {
+    var has = !!me;
+    $('whoChip').classList.toggle('set', has);
+    $('whoDot').textContent = has ? me.name.slice(0, 1) : '?';
+    $('whoName').textContent = has ? me.name : '未登录';
+    $('whoMeta').textContent = has
+      ? (isAdmin() ? '账号 ' + me.code
+        : (isRep() ? '工号 ' + me.code : (me.company || me.phone || me.email || '')))
+      : '点击登录';
+    $('whoRole').textContent = has ? roleText() : '—';
+    $('whoRole').className = 'role-badge ' + (has ? me.role : '');
+    document.body.dataset.role = has ? me.role : '';
+
+    Array.prototype.forEach.call(document.querySelectorAll('[data-only]'), function (n) {
+      n.style.display = onlyMatches(n.dataset.only) ? '' : 'none';
+    });
+    $('heroEyebrow').textContent = !has ? '定制伞 · 在线即时报价'
+      : (isAdmin() ? '管理员后台 · 订单与业务员'
+        : (isRep() ? '业务员工作台 · 代客报价与跟单' : '客户自助选配 · 实时报价'));
+    var lo = $('ledgerOwner');
+    if (lo) lo.textContent = has ? me.name + (isRep() ? ' · 工号 ' + me.code : ' · 客户账号') : '—';
+    var rd2 = $('repDot2');
+    if (rd2) {
+      rd2.textContent = has ? me.name.slice(0, 1) : '?';
+      rd2.classList.toggle('is-cust', has && !isRep());
+    }
+    var lsc = $('ledgerScope');
+    if (lsc) lsc.textContent = !has ? '全部客户与业务员的报价单'
+      : (isRep() ? '业务员视角 · 可见全部客户与业务员的报价单'
+        : (isAdmin() ? '管理员视角 · 只读全部订单' : '客户视角 · 仅显示你自己的报价单'));
+  }
+
+  function logout() {
+    var t = token;
+    token = t;
+    api('/auth/logout', { method: 'POST' }).catch(function () { }).then(function () {
+      token = '';
+      me = null;
+      records = [];
+      activeRecord = null;
+      try { localStorage.removeItem(TOKEN_KEY); } catch (e) { /* ignore */ }
+      paintIdentity();
+      renderMine();
+      renderLedger();
+      renderOrders();
+      renderLeadHistory();
+      setView('config');
+      showGate();
+      toast('已退出登录');
+    });
+  }
+
+  /* ===================================================================== */
+  /* 报价单：生成 / 读取                                                   */
+  /* ===================================================================== */
+  function refreshQuotes() {
+    if (!me) { records = []; renderMine(); renderLedger(); renderOrders(); return Promise.resolve(); }
+    var qs = [];
+    /* 业务员用跟单台的筛选器，管理员用全部订单页的筛选器 */
+    var sfx = isAdmin() ? 'ao' : 'ledger';
+    var kw = ($(sfx + 'Search') && $(sfx + 'Search').value || '').trim();
+    var st = ($(sfx + 'Filter') && $(sfx + 'Filter').value || 'all');
+    var from = ($(sfx + 'From') && $(sfx + 'From').value || '');
+    var to = ($(sfx + 'To') && $(sfx + 'To').value || '');
+    var mine = ($('ledgerMine') && $('ledgerMine').checked) ? '1' : '0';
+    var repCode = ($('aoRep') && $('aoRep').value || '');
+
+    if (isStaff()) {
+      if (kw) qs.push('q=' + encodeURIComponent(kw));
+      if (st && st !== 'all') qs.push('status=' + st);
+      if (from) qs.push('from=' + from);
+      if (to) qs.push('to=' + to);
+      if (isRep() && mine === '1') qs.push('mine=1');
+      if (isAdmin() && repCode) qs.push('rep=' + encodeURIComponent(repCode));
+    }
+    return api('/quotes' + (qs.length ? '?' + qs.join('&') : '')).then(function (j) {
+      records = j.items || [];
+      stats = j.stats || stats;
+      paintStats();
+      renderMine();
+      renderLedger();
+      renderOrders();
+      renderLeadHistory();
+    }).catch(function (e) {
+      if (e.status === 401) { token = ''; me = null; paintIdentity(); showGate('登录已过期，请重新登录'); }
+      else toast('读取报价单失败：' + e.message);
+    });
+  }
+
+  function paintStats() {
+    ['all', 'new', 'quoted', 'follow', 'won', 'lost'].forEach(function (k) {
+      ['st-', 'ao-'].forEach(function (pfx) {
+        var n = $(pfx + k);
+        if (n) n.textContent = stats[k] || 0;
+      });
+    });
+  }
+
+  /* 第一步：预览。只渲染、不落库，等用户点「确定下单」才写数据库。 */
+  function previewQuote() {
+    if (!me) { showGate('请先登录再生成报价单'); return; }
+    var miss = missingLead();
+    if (miss.length) {
+      toast(miss.indexOf('正确的邮箱') >= 0
+        ? '邮箱格式不对，请检查是否漏了 @ 或域名，例如 123456@qq.com、li@company.com.cn'
+        : '请先填写' + miss.join('、'));
+      setView('config');
+      var order = [
+        ['company', 'Company'], ['contact', 'Contact'], ['phone', 'Phone'], ['email', 'Email']
+      ];
+      var first = 'company';
+      for (var i = 0; i < order.length; i++) {
+        if (!String(lead[order[i][0]] || '').trim() || (order[i][0] === 'email' && miss.indexOf('正确的邮箱') >= 0)) {
+          first = order[i][0]; break;
+        }
+      }
+      var id = 'lead' + first.charAt(0).toUpperCase() + first.slice(1) + (isRep() ? '2' : '');
+      var panel = isRep() ? 'repLeadPanel' : 'custPanel';
+      $(panel).scrollIntoView({ behavior: 'smooth', block: 'center' });
+      if ($(id)) { $(id).focus(); $(id).closest('.field').classList.add('err'); }
+      return;
+    }
+
+    var r = P.quote(state);
+    activeRecord = null;
+    justOrdered = false;
+    quoteNo = '预览中（未下单）';
+    renderSheet(r);
+    openSheetModal();
+  }
+
+  /* 第二步：确定下单。这一步才真正生成编号并写入数据库。 */
+  function confirmOrder() {
+    if (!me) { showGate('请先登录再下单'); return; }
+    var btn = $('btnConfirm');
+    if (btn.disabled) return;
+    btn.disabled = true;
+    btn.textContent = '正在下单…';
+
+    var r = P.quote(state);
+    api('/quotes', {
+      method: 'POST',
+      body: {
+        lead: lead, cfg: state, qty: r.qty, unit: r.unit, total: r.total,
+        summary: summarize(state), repCode: isRep() ? me.code : ''
+      }
+    }).then(function (j) {
+      activeRecord = j.quote;
+      justOrdered = true;
+      quoteNo = j.quote.no;
+      renderSheet(r);
+      toast('下单成功，报价单已生成：' + j.quote.no);
+      return refreshQuotes();
+    }).catch(function (e) {
+      if (e.status === 401) { showGate('登录已过期，请重新登录'); return; }
+      toast('下单失败：' + e.message);
+    }).then(function () {
+      btn.disabled = false;
+      btn.textContent = '确定下单';
+    });
+  }
+
+  function openSheetModal() { openModal('quoteModal'); }
+
+  /* ===================================================================== */
+  /* 客户：我的报价单（按日期归档）                                        */
+  /* ===================================================================== */
+  function renderMine() {
+    var host = $('mineList');
+    if (!host) return;
+    host.innerHTML = '';
+    var empty = $('mineEmpty');
+    if (!me || isRep()) { if (empty) empty.style.display = 'none'; return; }
+
+    if (!records.length) { if (empty) empty.style.display = ''; return; }
+    if (empty) empty.style.display = 'none';
+
+    var byDay = {};
+    records.forEach(function (r) {
+      var d = r.orderDate || '—';
+      (byDay[d] = byDay[d] || []).push(r);
+    });
+
+    Object.keys(byDay).sort().reverse().forEach(function (day) {
+      var list = byDay[day];
+      var sum = list.reduce(function (a, b) { return a + (Number(b.total) || 0); }, 0);
+      var box = el('div', 'day-group');
+      var en = window.I18N && window.I18N.lang === 'en';
+      var head = en
+        ? list.length + (list.length === 1 ? ' quotation' : ' quotations') + ' · total ¥'
+        : list.length + ' 份报价单 · 合计 ¥';
+      box.appendChild(el('div', 'day-head',
+        '<b>' + fmtDay(day) + '</b><span>' + head + P.money(sum) + '</span>'));
+
+      var grid = el('div', 'day-cards');
+      list.forEach(function (r) {
+        var card = el('button', 'qcard');
+        card.type = 'button';
+        card.innerHTML =
+          '<div class="qcard-top"><span class="qcard-no">' + esc(r.no) + '</span>' +
+          '<span class="st ' + r.status + '">' + (STATUS_TXT[r.status] || r.status) + '</span></div>' +
+          '<div class="qcard-sum">' + esc(r.summary) + '</div>' +
+          '<div class="qcard-foot"><span>' + Number(r.qty).toLocaleString(langTag()) + (window.I18N && window.I18N.lang === 'en' ? ' pcs' : ' 支') + '</span>' +
+          '<b>¥' + P.money(r.total) + '</b></div>' +
+          '<div class="qcard-time">' + fmtDate(r.ts) + (r.repName ? ' · 跟进 ' + esc(r.repName) : '') + '</div>';
+        card.addEventListener('click', function () { openRecord(r); });
+        grid.appendChild(card);
+      });
+      box.appendChild(grid);
+      host.appendChild(box);
+    });
+  }
+
+  /* ===================================================================== */
+  /* 业务员：跟单台账                                                      */
+  /* ===================================================================== */
+  function renderLedger() {
+    var body = $('ledgerBody');
+    if (!body) return;
+    body.innerHTML = '';
+    var empty = $('ledgerEmpty');
+    if (!me || !isRep()) { if (empty) empty.style.display = 'none'; return; }
+    empty.style.display = records.length ? 'none' : '';
+    empty.textContent = records.length ? '' : '当前筛选条件下没有记录。客户一生成报价单就会自动出现在这里。';
+
+    records.forEach(function (rec) {
+      var tr = el('tr');
+
+      var tdNo = el('td', 'no', esc(rec.no));
+
+      var tdCust = el('td', 'cust',
+        '<b>' + esc(rec.company || '—') + '</b><i>' + esc(rec.contact || '') +
+        (rec.city ? ' · ' + esc(rec.city) : '') + '</i>');
+
+      var tdPhone = el('td', 'col-phone',
+        '<a class="tel" href="tel:' + esc(rec.phone || '') + '">' + esc(rec.phone || '—') + '</a>' +
+        (rec.im ? '<br><span class="im">' + esc(rec.im) + '</span>' : '') +
+        (rec.email ? '<br><span class="im">' + esc(rec.email) + '</span>' : ''));
+
+      var tdCfg = el('td', 'cfg col-cfg', esc(rec.summary));
+
+      var tdQty = el('td', 'num', Number(rec.qty).toLocaleString(langTag()));
+      var tdUnit = el('td', 'num col-unit', '¥' + P.money(rec.unit));
+      var tdTotal = el('td', 'num col-total', '<b style="font-weight:600">¥' + P.money(rec.total) + '</b>');
+      var tdRep = el('td', 'rep col-rep', rec.repName
+        ? '<span class="rep-name">' + esc(rec.repName) + '</span><i class="muted">' + esc(rec.repCode) + '</i>'
+        : esc('客户自助'));
+
+      var tdStatus = el('td');
+      var sel = el('select');
+      sel.className = 'st ' + rec.status;
+      ['new', 'quoted', 'follow', 'won', 'lost'].forEach(function (s) {
+        var o = el('option', '', STATUS_TXT[s]);
+        o.value = s;
+        sel.appendChild(o);
+      });
+      sel.value = rec.status;
+      sel.addEventListener('change', function () {
+        api('/quotes/' + rec.id, { method: 'PATCH', body: { status: sel.value } })
+          .then(function () { toast('已标记为「' + STATUS_TXT[sel.value] + '」'); return refreshQuotes(); })
+          .catch(function (e) { toast('更新失败：' + e.message); });
+      });
+      tdStatus.appendChild(sel);
+
+      var tdTime = el('td', 'tm col-tm',
+        fmtDate(rec.ts) + '<br><span class="muted">' + esc(rec.action || '') + '</span>');
+
+      var tdOps = el('td', 'ops-cell');
+      var ops = el('div', 'ops');
+      var bOpen = el('button', '', '打开');
+      bOpen.type = 'button';
+      bOpen.addEventListener('click', function () { openRecord(rec); });
+      var bCopy = el('button', '', '复制');
+      bCopy.type = 'button';
+      bCopy.addEventListener('click', function () { copyLead(rec); });
+      var bClaim = el('button', '', '认领');
+      bClaim.type = 'button';
+      bClaim.title = '把这条报价单挂到自己名下';
+      bClaim.addEventListener('click', function () {
+        api('/quotes/' + rec.id, { method: 'PATCH', body: { status: rec.status, repCode: me.code, action: '认领跟进：' + me.name } })
+          .then(function () { toast('已认领，客户归你跟进'); return refreshQuotes(); })
+          .catch(function (e) { toast('认领失败：' + e.message); });
+      });
+      ops.appendChild(bOpen);
+      ops.appendChild(bCopy);
+      ops.appendChild(bClaim);
+      tdOps.appendChild(ops);
+
+      [tdNo, tdCust, tdPhone, tdCfg, tdQty, tdUnit, tdTotal, tdRep, tdStatus, tdTime, tdOps]
+        .forEach(function (td) { tr.appendChild(td); });
+      body.appendChild(tr);
+    });
+  }
+
+  /* ===================================================================== */
+  /* 管理员：全部订单（只读）                                              */
+  /* ===================================================================== */
+  function renderOrders() {
+    var body = $('aoBody');
+    if (!body) return;
+    body.innerHTML = '';
+    var empty = $('aoEmpty');
+    if (!isAdmin()) { if (empty) empty.style.display = 'none'; return; }
+    empty.style.display = records.length ? 'none' : '';
+    empty.textContent = records.length ? '' : '当前筛选条件下没有订单。';
+
+    records.forEach(function (rec) {
+      var tr = el('tr');
+      var tdNo = el('td', 'no', esc(rec.no));
+      var tdCust = el('td', 'cust',
+        '<b>' + esc(rec.company || '—') + '</b><i>' + esc(rec.contact || '') +
+        (rec.city ? ' · ' + esc(rec.city) : '') + '</i>');
+      var tdPhone = el('td', 'col-phone',
+        '<a class="tel" href="tel:' + esc(rec.phone || '') + '">' + esc(rec.phone || '—') + '</a>' +
+        (rec.im ? '<br><span class="im">' + esc(rec.im) + '</span>' : '') +
+        (rec.email ? '<br><span class="im">' + esc(rec.email) + '</span>' : ''));
+      var tdCfg = el('td', 'cfg col-cfg', esc(rec.summary));
+      var tdQty = el('td', 'num', Number(rec.qty).toLocaleString(langTag()));
+      var tdUnit = el('td', 'num col-unit', '¥' + P.money(rec.unit));
+      var tdTotal = el('td', 'num col-total', '<b style="font-weight:600">¥' + P.money(rec.total) + '</b>');
+      var tdRep = el('td', 'rep col-rep', rec.repName
+        ? '<span class="rep-name">' + esc(rec.repName) + '</span><i class="muted">' + esc(rec.repCode) + '</i>'
+        : esc('客户自助'));
+      var tdStatus = el('td', '', '<span class="st ' + rec.status + '">' + (STATUS_TXT[rec.status] || rec.status) + '</span>');
+      var tdTime = el('td', 'tm col-tm',
+        fmtDate(rec.ts) + '<br><span class="muted">' + esc(rec.action || '') + '</span>');
+
+      var tdOps = el('td', 'ops-cell');
+      var ops = el('div', 'ops');
+      var bOpen = el('button', '', '查看');
+      bOpen.type = 'button';
+      bOpen.addEventListener('click', function () { openRecord(rec); });
+      var bCopy = el('button', '', '复制');
+      bCopy.type = 'button';
+      bCopy.addEventListener('click', function () { copyLead(rec); });
+      ops.appendChild(bOpen);
+      ops.appendChild(bCopy);
+      tdOps.appendChild(ops);
+
+      [tdNo, tdCust, tdPhone, tdCfg, tdQty, tdUnit, tdTotal, tdRep, tdStatus, tdTime, tdOps]
+        .forEach(function (td) { tr.appendChild(td); });
+      body.appendChild(tr);
+    });
+  }
+
+  /* ===================================================================== */
+  /* 管理员：业务员管理                                                    */
+  /* ===================================================================== */
+  var repList = [];
+
+  function refreshStaff() {
+    if (!isAdmin()) return Promise.resolve();
+    return api('/admin/reps').then(function (j) {
+      repList = j.items || [];
+      renderStaff();
+      fillRepFilter();
+    }).catch(function (e) { toast('读取业务员失败：' + e.message); });
+  }
+
+  function fillRepFilter() {
+    var sel = $('aoRep');
+    if (!sel) return;
+    var keep = sel.value;
+    sel.innerHTML = '<option value="">全部业务员</option>';
+    repList.forEach(function (r) {
+      var o = el('option', '', esc(r.name + ' / ' + r.code));
+      o.value = r.code;
+      sel.appendChild(o);
+    });
+    sel.value = keep && repList.some(function (r) { return r.code === keep; }) ? keep : '';
+  }
+
+  function renderStaff() {
+    var body = $('staffBody');
+    if (!body) return;
+    body.innerHTML = '';
+    var empty = $('staffEmpty');
+    if (!isAdmin()) { if (empty) empty.style.display = 'none'; return; }
+    empty.style.display = repList.length ? 'none' : '';
+
+    repList.forEach(function (r) {
+      var tr = el('tr');
+      tr.appendChild(el('td', 'no', esc(r.code)));
+      tr.appendChild(el('td', 'cust', '<b>' + esc(r.name) + '</b>'));
+      tr.appendChild(el('td', 'col-phone', esc(r.phone || '—')));
+      tr.appendChild(el('td', 'num', String(r.orders || 0)));
+      tr.appendChild(el('td', 'num', '¥' + P.money(r.amount || 0)));
+      tr.appendChild(el('td', 'tm col-tm', fmtDate(r.createdAt)));
+
+      var ops = el('div', 'ops');
+      var bEdit = el('button', '', '修改');
+      bEdit.type = 'button';
+      bEdit.addEventListener('click', function () { editRep(r); });
+      var bPwd = el('button', '', '重置密码');
+      bPwd.type = 'button';
+      bPwd.addEventListener('click', function () {
+        var p = prompt('给「' + r.name + '」设置新密码（至少 6 位）：', '888888');
+        if (p == null) return;
+        if (String(p).trim().length < 6) { toast('密码至少 6 位'); return; }
+        api('/admin/reps/' + r.id, { method: 'PATCH', body: { pwd: String(p).trim() } })
+          .then(function () { toast('密码已重置，该业务员需重新登录'); })
+          .catch(function (e) { toast('重置失败：' + e.message); });
+      });
+      var bDel = el('button', '', '停用');
+      bDel.type = 'button';
+      bDel.addEventListener('click', function () {
+        if (!confirm('停用「' + r.name + '（' + r.code + '）」？\n\n他会立即无法登录；名下的历史订单不会被删除，仍留在台账里。')) return;
+        api('/admin/reps/' + r.id, { method: 'DELETE' })
+          .then(function () { toast('已停用 ' + r.name); return refreshStaff(); })
+          .catch(function (e) { toast('停用失败：' + e.message); });
+      });
+      ops.appendChild(bEdit);
+      ops.appendChild(bPwd);
+      ops.appendChild(bDel);
+
+      var tdOps = el('td', 'ops-cell');
+      tdOps.appendChild(ops);
+      tr.appendChild(tdOps);
+      body.appendChild(tr);
+    });
+  }
+
+  function editRep(r) {
+    var name = prompt('业务员姓名：', r.name);
+    if (name == null) return;
+    if (!String(name).trim()) { toast('姓名不能为空'); return; }
+    var code = prompt('工号（4 位数字）：', r.code);
+    if (code == null) return;
+    if (!/^\d{4}$/.test(String(code).trim())) { toast('工号需为 4 位数字'); return; }
+    var phone = prompt('手机（可留空）：', r.phone || '');
+    if (phone == null) return;
+    api('/admin/reps/' + r.id, {
+      method: 'PATCH',
+      body: { name: String(name).trim(), code: String(code).trim(), phone: String(phone).trim() }
+    }).then(function () {
+      toast('已保存');
+      return refreshStaff().then(refreshQuotes);
+    }).catch(function (e) { toast('保存失败：' + e.message); });
+  }
+
+  function copyLead(rec) {
+    var en = window.I18N && window.I18N.lang === 'en';
+    var sep = en ? ': ' : '：';
+    var txt = [
+      T('报价编号') + sep + rec.no,
+      T('下单日期') + sep + fmtDay(rec.orderDate),
+      T('客户') + sep + rec.company + (en ? ' (' : '（') + rec.contact + (en ? ')' : '）'),
+      T('电话') + sep + rec.phone + (rec.im ? '  ' + T('微信') + sep + rec.im : '') + (rec.email ? '  ' + T('邮箱') + sep + rec.email : ''),
+      (en ? 'Configuration' : '配置') + sep + (T(rec.summary) || rec.summary),
+      T('数量') + sep + Number(rec.qty).toLocaleString(langTag()) + (en ? ' pcs' : ' 支') +
+        ' · ' + T('单价') + ' ¥' + P.money(rec.unit) + ' · ' + T('总价') + ' ¥' + P.money(rec.total),
+      T('业务员') + sep + (rec.repName ? rec.repName + (en ? ' (' : '（') + rec.repCode + (en ? ')' : '）') : T('客户自助报价'))
+    ].join('\n');
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(txt).then(function () { toast('客户信息已复制'); }, function () { fallbackCopy(txt); });
+    } else fallbackCopy(txt);
+  }
+  function fallbackCopy(txt) {
+    var ta = el('textarea');
+    ta.value = txt;
+    ta.style.cssText = 'position:fixed;left:-9999px;top:0';
+    document.body.appendChild(ta);
+    ta.select();
+    try { document.execCommand('copy'); toast('客户信息已复制'); } catch (e) { toast('复制失败，请手动选择'); }
+    document.body.removeChild(ta);
+  }
+
+  function exportCsv() {
+    if (!records.length) { toast('暂无可导出的记录'); return; }
+    var en = window.I18N && window.I18N.lang === 'en';
+    /* 表头与状态值都是纯文本，不进 DOM，必须手动走词表 */
+    var head = ['报价编号', '下单日期', '生成时间', '客户', '联系人', '电话', '微信', '邮箱', '城市',
+      '配置摘要', '数量', '单价', '总价', '业务员', '工号', '状态', '备注'].map(T);
+    var lines = [head.join(',')];
+    records.forEach(function (r) {
+      lines.push([r.no, r.orderDate, fmtDate(r.ts), r.company, r.contact, r.phone, r.im, r.email, r.city,
+        T(r.summary) || r.summary,
+        r.qty, Number(r.unit).toFixed(2), Number(r.total).toFixed(2), r.repName || '', r.repCode || '',
+        T(STATUS_TXT[r.status] || r.status), r.memo]
+        .map(function (v) { return '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"'; }).join(','));
+    });
+    var blob = new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+    var a = el('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = (en ? 'Plum-Umbrella-ledger-' : '梅花伞-跟单台账-') + new Date().toISOString().slice(0, 10) + '.csv';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 1500);
+    toast('已导出 ' + records.length + ' 条记录');
+  }
+
+  function openRecord(rec) {
+    Object.keys(P.DEFAULTS).forEach(function (k) {
+      if (rec.cfg && rec.cfg[k] !== undefined && rec.cfg[k] !== null) state[k] = rec.cfg[k];
+    });
+    lead = {
+      company: rec.company || '', contact: rec.contact || '', phone: rec.phone || '',
+      im: rec.im || '', email: rec.email || '', city: rec.city || '', due: rec.due || '', memo: rec.memo || ''
+    };
+    paintLead();
+    sanitize();
+    sync();
+    quoteNo = rec.no;
+    activeRecord = rec;
+    justOrdered = false;
+    renderSheet(P.quote(state));
+    openSheetModal();
+  }
+
+  /* ===================================================================== */
+  /* 事件绑定                                                              */
+  /* ===================================================================== */
+  function setQty(v) {
+    state.qty = Math.max(1, Math.round(Number(v) || 1));
+    sync();
+  }
+
+  function bind() {
+    /* ---- 登录 ---- */
+    Array.prototype.forEach.call(document.querySelectorAll('.gate-tab'), function (b) {
+      b.addEventListener('click', function () { setGateRole(b.dataset.tab); });
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('.gate-mode'), function (b) {
+      b.addEventListener('click', function () { setGateMode(b.dataset.mode); });
+    });
+    $('gateForm').addEventListener('submit', function (e) { e.preventDefault(); doLogin(); });
+    $('accInput').addEventListener('input', function (e) {
+      /* 业务员工号只收 4 位数字；客户是手机号或邮箱，不能洗字母和 @；
+         管理员账号原样保留 */
+      if (gateRole === 'rep') e.target.value = e.target.value.replace(/\D/g, '').slice(0, 4);
+      syncGateExtra();
+    });
+    $('accInput').addEventListener('blur', function (e) {
+      if (gateRole !== 'customer') return;
+      var v = (e.target.value || '').trim();
+      if (v.indexOf('@') >= 0) {
+        var n = normEmail(v);
+        if (n !== e.target.value) e.target.value = n;      // 全角＠、。等自动纠正
+      }
+    });
+    $('whoChip').addEventListener('click', function () {
+      if (!me) return showGate();
+      toast((isRep() ? '业务员 ' : '客户 ') + me.name
+        + (isRep() ? ' · 工号 ' + me.code : ' · ' + (me.phone || me.email || '')));
+    });
+    $('btnLogout').addEventListener('click', logout);
+
+    /* ---- 数量 ---- */
+    $('qtyNum').addEventListener('input', function (e) {
+      if (e.target.value === '') return;
+      var n = Math.min(200000, Math.max(1, Math.round(Number(e.target.value))));
+      state.qty = n;
+      $('qtyRange').value = Math.min(20000, Math.max(100, n));
+      updateRangeFill();
+      refreshMathOnly();
+    });
+    $('qtyNum').addEventListener('blur', function () { sync(); });
+    $('qtyRange').addEventListener('input', function (e) {
+      state.qty = Number(e.target.value);
+      $('qtyNum').value = state.qty;
+      updateRangeFill();
+      refreshMathOnly();
+    });
+    Array.prototype.forEach.call($('g-qtyPreset').children, function (b) {
+      b.addEventListener('click', function () {
+        setQty(b.dataset.qty);
+        Array.prototype.forEach.call($('g-qtyPreset').children, function (x) { x.classList.remove('active'); });
+        b.classList.add('active');
+      });
+    });
+
+    $('opt-sample').addEventListener('change', function (e) { state.needSample = e.target.checked; sync(); });
+    $('opt-rush').addEventListener('change', function (e) { state.rush = e.target.checked; sync(); });
+    $('opt-design').addEventListener('change', function (e) { state.needDesign = e.target.checked; sync(); });
+
+    $('btnReset').addEventListener('click', function () {
+      state = Object.assign({}, P.DEFAULTS);
+      sync();
+      toast('已恢复默认配置');
+    });
+
+    $('btnSheet').addEventListener('click', previewQuote);
+    $('btnConfirm').addEventListener('click', confirmOrder);
+    $('btnPrint').addEventListener('click', function () { window.print(); });
+    var bcd = $('btnCloseDone');
+    if (bcd) bcd.addEventListener('click', function () { closeModal('quoteModal'); });
+
+    /* ---- 客户信息输入（两套面板共用） ---- */
+    var LEAD_FIELDS = {
+      leadCompany: 'company', leadCompany2: 'company',
+      leadContact: 'contact', leadContact2: 'contact',
+      leadPhone: 'phone', leadPhone2: 'phone',
+      leadIm: 'im', leadIm2: 'im',
+      leadEmail: 'email', leadEmail2: 'email',
+      leadCity: 'city', leadCity2: 'city',
+      leadDue: 'due', leadDue2: 'due',
+      leadMemo: 'memo', leadMemo2: 'memo'
+    };
+    Object.keys(LEAD_FIELDS).forEach(function (id) {
+      var node = $(id);
+      if (!node) return;
+      node.addEventListener('input', function () {
+        lead[LEAD_FIELDS[id]] = node.value;
+        node.closest('.field').classList.remove('err');
+        paintLeadMini();
+      });
+      /* 邮箱离开输入框时自动规整（去空格、全角＠→@、全角句点→.），
+         用户不用自己发现哪里多打了个全角符号。 */
+      if (LEAD_FIELDS[id] === 'email') {
+        node.addEventListener('blur', function () {
+          var v = normEmail(node.value);
+          if (v !== node.value) {
+            node.value = v;
+            lead.email = v;
+            paintLeadMini();
+          }
+        });
+      }
+    });
+
+    /* ---- 历史客户信息一键带入 ---- */
+    ['leadHistory', 'leadHistory2'].forEach(function (hid) {
+      var host = $(hid);
+      if (!host) return;
+      host.addEventListener('click', function (e) {
+        var b = e.target.closest('.lead-hist-btn');
+        if (!b) return;
+        var o = leadHistory[Number(b.dataset.idx)];
+        if (!o) return;
+        Object.keys(blankLead()).forEach(function (k) { lead[k] = o[k] || ''; });
+        paintLead();
+        Array.prototype.forEach.call(document.querySelectorAll('.field.err'), function (f) { f.classList.remove('err'); });
+        var who = o.company || o.contact || o.phone;
+        /* 老单据入库时还没有「邮箱」这一栏，带入后邮箱会是空的。
+           这里不能只提示「已带入」就把用户晾着，直接把缺的那一栏亮出来。 */
+        if (missingLead().length) {
+          var em = $(isRep() ? 'leadEmail2' : 'leadEmail');
+          if (em) {
+            em.closest('.field').classList.add('err');
+            em.focus();
+          }
+          toast('已带入「' + who + '」的历史信息，请补填邮箱后再生成报价单');
+        } else {
+          toast('已带入「' + who + '」的历史信息');
+        }
+      });
+    });
+
+    /* ---- 台账筛选 ---- */
+    var debounce;
+    $('ledgerSearch').addEventListener('input', function () {
+      clearTimeout(debounce);
+      debounce = setTimeout(refreshQuotes, 220);
+    });
+    $('ledgerFilter').addEventListener('change', function () {
+      Array.prototype.forEach.call(document.querySelectorAll('#statRow .stat'), function (s) {
+        s.classList.toggle('active', s.dataset.status === $('ledgerFilter').value);
+      });
+      refreshQuotes();
+    });
+    $('ledgerFrom').addEventListener('change', refreshQuotes);
+    $('ledgerTo').addEventListener('change', refreshQuotes);
+    $('ledgerMine').addEventListener('change', refreshQuotes);
+    $('btnLedgerExport').addEventListener('click', exportCsv);
+
+    Array.prototype.forEach.call(document.querySelectorAll('.stat'), function (s) {
+      s.addEventListener('click', function () {
+        var minePage = s.closest('#aoStatRow');
+        var selId = minePage ? 'aoFilter' : 'ledgerFilter';
+        var scope = minePage ? '#aoStatRow .stat' : '#statRow .stat';
+        $(selId).value = s.dataset.status;
+        Array.prototype.forEach.call(document.querySelectorAll(scope), function (x) {
+          x.classList.toggle('active', x === s);
+        });
+        refreshQuotes();
+      });
+    });
+
+    /* ---- 管理员：全部订单筛选 ---- */
+    var aoS = $('aoSearch');
+    if (aoS) {
+      var t2 = null;
+      aoS.addEventListener('input', function () {
+        clearTimeout(t2);
+        t2 = setTimeout(refreshQuotes, 220);
+      });
+      $('aoFilter').addEventListener('change', refreshQuotes);
+      $('aoFrom').addEventListener('change', refreshQuotes);
+      $('aoTo').addEventListener('change', refreshQuotes);
+      $('aoRep').addEventListener('change', refreshQuotes);
+      $('btnAoExport').addEventListener('click', exportCsv);
+    }
+
+    /* ---- 管理员：开通业务员 ---- */
+    var sf = $('staffForm');
+    if (sf) {
+      sf.addEventListener('submit', function (e) {
+        e.preventDefault();
+        var err = $('staffErr');
+        err.textContent = '';
+        var body = {
+          name: ($('staffName').value || '').trim(),
+          code: ($('staffCode').value || '').trim(),
+          pwd: ($('staffPwd').value || '').trim() || '888888',
+          phone: ($('staffPhone').value || '').trim()
+        };
+        if (!body.name) { err.textContent = '请填写业务员姓名'; return; }
+        if (!/^\d{4}$/.test(body.code)) { err.textContent = '工号需为 4 位数字'; return; }
+        if (body.pwd.length < 6) { err.textContent = '密码至少 6 位'; return; }
+        $('btnStaffAdd').disabled = true;
+        api('/admin/reps', { method: 'POST', body: body }).then(function () {
+          toast('已开通 ' + body.name + '（工号 ' + body.code + '）');
+          $('staffName').value = '';
+          $('staffCode').value = '';
+          $('staffPhone').value = '';
+          $('staffPwd').value = '888888';
+          return refreshStaff();
+        }).catch(function (er) {
+          err.textContent = er.message;
+        }).then(function () { $('btnStaffAdd').disabled = false; });
+      });
+    }
+
+    /* ---- 弹层 ---- */
+    Array.prototype.forEach.call(document.querySelectorAll('[data-close]'), function (n) {
+      n.addEventListener('click', function () { closeModal('quoteModal'); });
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') closeModal('quoteModal');
+      if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+      if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+        var step = e.shiftKey ? 1000 : 100;
+        setQty(state.qty + (e.key === 'ArrowRight' ? step : -step));
+      }
+    });
+  }
+
+  function refreshMathOnly() {
+    var r = P.quote(state);
+    $('p-unit').textContent = P.money(r.unit);
+    $('p-material').textContent = '¥' + P.money(r.material);
+    $('p-fac').textContent = '×' + r.tier.f.toFixed(2);
+    $('p-qty').textContent = r.qty;
+    $('p-goods').textContent = '¥' + P.money(r.goods);
+    $('p-total').textContent = '¥' + P.money(r.total);
+    $('p-amort').textContent = '¥' + P.money(r.amortized);
+    $('p-tier').textContent = r.tier.label + ' · ' + (r.tier.f === 1 ? '标准价' : r.tier.tip);
+    $('tierTag').textContent = r.tier.label + ' · ' + (r.tier.f === 1 ? '标准价' : r.tier.tip);
+    $('p-lead').textContent = '交期 ' + r.leadTime;
+    saveLocal();
+  }
+
+  /* ===================================================================== */
+  /* 本地记忆：配置草稿                                                    */
+  /* ===================================================================== */
+  function saveLocal() {
+    try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch (e) { /* ignore */ }
+  }
+  function loadLocal() {
+    try {
+      var raw = localStorage.getItem(STORE_KEY);
+      if (!raw) return;
+      var obj = JSON.parse(raw);
+      if (obj && typeof obj === 'object') {
+        Object.keys(P.DEFAULTS).forEach(function (k) {
+          if (obj[k] !== undefined && obj[k] !== null) state[k] = obj[k];
+        });
+      }
+    } catch (e) { /* ignore */ }
+  }
+
+  /* ===================================================================== */
+  /* 启动                                                                  */
+  /* ===================================================================== */
+  /* 切换语言后，凡是由 JS 直接拼出来的文案（单复数、单位等）都要重绘一次，
+     否则词表引擎还原中文时会把「英文」原样留在页面上。 */
+  function onLangChange() {
+    paintStats();
+    renderMine();
+    renderLedger();
+    renderOrders();
+    renderLeadHistory();
+    refreshMathOnly();
+  }
+
+  function init() {
+    loadLocal();
+    buildOptionButtons();
+    sanitize();
+    bind();
+    bindNav();
+    sync();
+    paintIdentity();
+    paintLead();
+    setGateRole('customer');
+    setView('config');
+    document.addEventListener('langchange', onLangChange);
+
+    try { token = localStorage.getItem(TOKEN_KEY) || ''; } catch (e) { token = ''; }
+    if (!token) { showGate(); return; }
+
+    api('/auth/me').then(function (j) {
+      me = j.user;
+      hideGate();
+      paintIdentity();
+      lead = blankLead();
+      paintLead();
+      sync();
+      if (isAdmin()) refreshStaff();
+      setView(landingView());
+      return refreshQuotes();
+    }).then(function () {
+      renderLeadHistory();
+    }).catch(function () {
+      token = '';
+      try { localStorage.removeItem(TOKEN_KEY); } catch (e) { /* ignore */ }
+      showGate();
+    });
+
+    Array.prototype.forEach.call($('g-qtyPreset').children, function (b) {
+      b.classList.toggle('active', Number(b.dataset.qty) === Number(state.qty));
+    });
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init);
+  } else {
+    init();
+  }
+})();
