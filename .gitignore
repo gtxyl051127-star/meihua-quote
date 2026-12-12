@@ -32,11 +32,17 @@ data/_merge_check.cjs
 data/_pricing.txt
 data/_probe.cjs
 data/_scan_strings.cjs
-data/_server.err.log
-data/_server.out.log
 data/_server_strings.txt
 data/_verify_dict.js
 data/shot/
+
+# æœ¬åœ°æˆªå›¾/è°ƒè¯•è„šæœ¬ä¸äº§ç‰©ï¼ˆåªç”¨äºè‡ªå·±æ ¸å¯¹é¡µé¢ï¼Œä¸è¿›ä»“åº“ï¼‰
+data/_shot.cjs
+data/_dbg.cjs
+data/_tok.txt
+data/_v_*.png
+data/_shot_*.png
+data/_edge_*/
 
 # ---------------- å¤§ä½“ç§¯äºŒè¿›åˆ¶ / æœ¬åœ°å·¥å…· ----------------
 data/cloudflared.exe
@@ -56,20 +62,18 @@ desktop.ini
 .idea/
 *.swp
 
-# Î´±»ÈÎºÎÒ³ÃæÒıÓÃµÄµÚÈı·½¿â£¨±¾µØ±£Áô£¬²»½ø²Ö¿â£©
+# æœªè¢«ä»»ä½•é¡µé¢å¼•ç”¨çš„ç¬¬ä¸‰æ–¹åº“ï¼ˆæœ¬åœ°ä¿ç•™ï¼Œä¸è¿›ä»“åº“ï¼‰
 assets/qrcode.min.js
 
-# ²¿Êğ¹ı³ÌÖĞµÄÁÙÊ±Æ¾¾İ£¬¾ø²»½ø²Ö¿â
+# éƒ¨ç½²è¿‡ç¨‹ä¸­çš„ä¸´æ—¶å‡­æ®ï¼Œç»ä¸è¿›ä»“åº“
 data/_gh_token.txt
 data/_dc.json
 data/_gh_device.cjs
-
-data/_tunnel.log
-data/_tunnel.log.err
-data/_server.out.log
-data/_server.err.log
-
 data/_gh_ed25519
 data/_gh_ed25519.pub
 data/_known_hosts
 data/_tunnel_url.txt
+data/_tunnel.log
+data/_tunnel.log.err
+data/_server.out.log
+data/_server.err.log

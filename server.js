@@ -323,6 +323,9 @@ const CORS_ORIGINS = String(process.env.CORS_ORIGINS || '')
 
 function allowOrigin(origin) {
   if (!origin) return '*';
+  /* 本机调试用的来源（127.0.0.1 / localhost 任意端口）永远放行：
+     页面既能从 GitHub Pages 打开，也能直接开 http://127.0.0.1:8080 自查 */
+  if (/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(origin)) return origin;
   if (!CORS_ORIGINS.length) return origin;
   return CORS_ORIGINS.indexOf(origin) >= 0 ? origin : CORS_ORIGINS[0];
 }

@@ -824,7 +824,8 @@ body.locked { overflow: hidden; }
 /* ---------------------------------------------------------------- 响应 */
 @media (max-width: 1120px) {
   .layout { grid-template-columns: 1fr; }
-  .quote-col { position: static; order: -1; }
+  /* 单列时把报价卡放到所有选择模块的下面：手机上是「挑完再下单」的顺序 */
+  .quote-col { position: static; order: 1; margin-top: 4px; }
   .quote-card { display: block; }
   .preview { padding: 0; }
   .prev-svg { height: 140px; }
