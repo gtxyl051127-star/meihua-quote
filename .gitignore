@@ -58,3 +58,8 @@ desktop.ini
 
 # 未被任何页面引用的第三方库（本地保留，不进仓库）
 assets/qrcode.min.js
+
+# 部署过程中的临时凭据，绝不进仓库
+data/_gh_token.txt
+data/_dc.json
+data/_gh_device.cjs
