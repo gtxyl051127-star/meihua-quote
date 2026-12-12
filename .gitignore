@@ -63,3 +63,8 @@ assets/qrcode.min.js
 data/_gh_token.txt
 data/_dc.json
 data/_gh_device.cjs
+
+data/_tunnel.log
+data/_tunnel.log.err
+data/_server.out.log
+data/_server.err.log
