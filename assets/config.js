@@ -13,5 +13,5 @@
 window.PLUM_CONFIG = {
   // 当前填的是 Cloudflare 临时隧道地址（电脑关机/重启就会变）。
   // 换成固定的服务器域名后改这一行即可，其余代码不用动。
-  apiBase: 'https://sweet-dental-protocol-moving.trycloudflare.com'
+  apiBase: 'https://dentists-right-administered-die.trycloudflare.com'
 };
