@@ -321,13 +321,28 @@ const STATUS_LABEL = { new: '待跟进', quoted: '已报价', follow: '跟进中
 const CORS_ORIGINS = String(process.env.CORS_ORIGINS || '')
   .split(',').map(s => s.trim().replace(/\/+$/, '')).filter(Boolean);
 
+/* 本机 / 局域网 / 静态托管一律默认放行：
+   页面可能从 GitHub Pages、隧道域名、http://127.0.0.1:8080、
+   或 http://192.168.x.x:8080（同事的电脑、手机同网段）打开，
+   这些都不该要求用户去设环境变量。 */
+function isLocalOrLan(origin) {
+  if (/^https?:\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(:\d+)?$/.test(origin)) return true;
+  /* 私有网段：10.x / 172.16-31.x / 192.168.x，任意端口 */
+  if (/^https?:\/\/(10\.\d{1,3}\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3})(:\d+)?$/.test(origin)) return true;
+  return false;
+}
+
 function allowOrigin(origin) {
   if (!origin) return '*';
-  /* 本机调试用的来源（127.0.0.1 / localhost 任意端口）永远放行：
-     页面既能从 GitHub Pages 打开，也能直接开 http://127.0.0.1:8080 自查 */
-  if (/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(origin)) return origin;
-  if (!CORS_ORIGINS.length) return origin;
-  return CORS_ORIGINS.indexOf(origin) >= 0 ? origin : CORS_ORIGINS[0];
+  /* 直接双击 index.html（file://）时浏览器发的 Origin 字面量就是 "null"。
+     本地小工具，一并放行，免得用户双击打开后登不进去。 */
+  if (origin === 'null') return 'null';
+  if (isLocalOrLan(origin)) return origin;
+  if (/^https:\/\/([a-z0-9-]+\.)*github\.io$/.test(origin)) return origin;
+  if (CORS_ORIGINS.indexOf(origin) >= 0) return origin;
+  /* 不认识的来源：不回 Access-Control-Allow-Origin（而不是回一个别的域名）。
+     回一个对不上的值会让浏览器报「含糊的 CORS 错误」，语义也更错。 */
+  return null;
 }
 
 async function handleApi(req, res, url) {
@@ -335,7 +350,8 @@ async function handleApi(req, res, url) {
   const m = req.method;
 
   /* 允许前端部署在别的域名（GitHub Pages / 自建站点）时跨源访问 */
-  res.setHeader('Access-Control-Allow-Origin', allowOrigin(req.headers.origin));
+  const acao = allowOrigin(req.headers.origin);
+  if (acao) res.setHeader('Access-Control-Allow-Origin', acao);
   res.setHeader('Vary', 'Origin');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, DELETE, OPTIONS');

@@ -139,6 +139,7 @@ const MANUAL = {
   '倒推': 'work back',
   '单价': 'Unit price',
   '总价': 'Total',
+  '配置': 'Configuration',
   '数量': 'Quantity',
   '总计': 'Total',
   '小计': 'Subtotal',
@@ -312,6 +313,18 @@ const MANUAL = {
   '请先登录后再生成报价单': 'Please sign in before generating a quotation',
   '请先登录后再下单': 'Please sign in before placing an order',
   ' 已被占用': ' is already taken',
+
+  /* app.js 的接口失败提示：整句拆成几段，是因为中间要插入动态地址。
+     每段必须整段入表，否则会被单字表逐字翻成中英混排。 */
+  '浏览器拦住了这个来源的跨域请求：': 'The browser blocked this origin\'s cross-origin request: ',
+  '接口本身是通的，是后端的跨域白名单没放行该来源；':
+    'The API itself is reachable — the server\'s CORS allow-list does not include this origin; ',
+  '要么把页面和接口放在同一个域名下，要么在服务器上启动时用 CORS_ORIGINS 加上':
+    'either serve the page and the API from the same domain, or add',
+  '请确认后端服务已启动、地址可访问；':
+    'Make sure the backend is running and the address is reachable; ',
+  '如果前端是部署在 GitHub Pages 上的，还要检查 assets/config.js 里的 apiBase 是否填对了后端地址。':
+    'if the frontend is deployed on GitHub Pages, also check that apiBase in assets/config.js points at the right backend.',
 
   /* 句内半句（与前面的名称/说明拼在一起，必须整句入表） */
   '；该材质需开模（600 元），起订 500 支以上。':

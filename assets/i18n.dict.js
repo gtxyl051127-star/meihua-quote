@@ -1,5 +1,5 @@
 /* 自动生成，勿手改 —— 源 data/dict_*.json + data/build_i18n.js
- * 条目：872　生成时间：2026-12-12T11:39:21.460Z
+ * 条目：878　生成时间：2026-12-12T13:33:39.645Z
  * 键按长度倒序，i18n.js 用单条正则做最长匹配替换。 */
 (function (root, dict) {
   if (typeof module === "object" && module.exports) module.exports = dict;
@@ -18,6 +18,7 @@
   "<thead><tr><th>项目</th><th>说明</th><th class=\"num\">单价</th></tr></thead><tbody>": "<thead><tr><th>Item</th><th>Description</th><th class=\"num\">Unit price</th></tr></thead><tbody>",
   "伞面、伞骨、伞杆、伞头、伞珠、开收机构、扎带标签、包装礼盒 —— 逐项可选， 单价随配置与数量实时变化。选完即可生成带编号的报价单，按下单日期自动归档。": "Canopy, ribs, shaft, handle, rib tips, opening mechanism, strap and label, packaging and gift box — every item is selectable, and the unit price changes in real time with the configuration and quantity. When you are done, generate a numbered quotation that is filed automatically by order date.",
   "<span>业务员会在 1 个工作日内通过电话或邮箱联系您确认细节，报价单已按今日日期归档。关闭本页即可，无需导出 PDF。</span>": "<span>A sales rep will contact you by phone or email within 1 business day to confirm the details. The quotation has been filed under today's date. You can close this page; no PDF export is needed.</span>",
+  "如果前端是部署在 GitHub Pages 上的，还要检查 assets/config.js 里的 apiBase 是否填对了后端地址。": "if the frontend is deployed on GitHub Pages, also check that apiBase in assets/config.js points at the right backend.",
   "<div class=\"nt\"><i>1</i>以上为工厂出厂参考价，含常规生产工艺，不含税费、运费与特殊包装运费。</div>": "<div class=\"nt\"><i>1</i>Prices above are factory ex-works reference prices including standard production processes, excluding taxes, freight and special packaging freight.</div>",
   "<div class=\"nt\"><i>4</i>印刷文件请提供 AI / PDF 矢量稿，字体需转曲，出血 3mm。</div>": "<div class=\"nt\"><i>4</i>Please provide print artwork as AI / PDF vector files with fonts outlined and 3mm bleed.</div>",
   "<tr class=\"sum-row\"><td>建议单价</td><td></td><td class=\"num\">¥": "<tr class=\"sum-row\"><td>Suggested unit price</td><td></td><td class=\"num\">¥",
@@ -38,6 +39,7 @@
   "<div class=\"doc-title\"><b>四、一次性费用明细</b></div>": "<div class=\"doc-title\"><b>4. One-time fee details</b></div>",
   "<tr><td>无</td><td class=\"num\">0.00</td></tr>": "<tr><td>None</td><td class=\"num\">0.00</td></tr>",
   "并且浏览器打开的是 http://127.0.0.1:8080/ 而不是双击的本地文件。": "and that the browser is showing http://127.0.0.1:8080/ rather than a local file opened by double-clicking.",
+  "要么把页面和接口放在同一个域名下，要么在服务器上启动时用 CORS_ORIGINS 加上": "either serve the page and the API from the same domain, or add",
   "<div class=\"party-title\">客户信息 / 跟单联系人</div>": "<div class=\"party-title\">Customer / follow-up contact</div>",
   "<div class=\"doc-title\"><b>一、定制配置</b></div>": "<div class=\"doc-title\"><b>1. Custom configuration</b></div>",
   "<div class=\"doc-title\"><b>三、订单金额</b></div>": "<div class=\"doc-title\"><b>3. Order amount</b></div>",
@@ -103,6 +105,7 @@
   "最主流的商务 / 礼品定制伞型，折叠后约 28cm": "The most popular business / gift custom type, about 28 cm folded",
   "140g/m² · 哑光高级感 · 防水 4 级": "140 g/m² · matte premium look · water resistance class 4",
   "例如：年会礼品，需在伞面印公司 logo 与年份": "e.g. annual party gift, company logo and year printed on the canopy",
+  "接口本身是通的，是后端的跨域白名单没放行该来源；": "The API itself is reachable — the server's CORS allow-list does not include this origin; ",
   "搜客户 / 联系人 / 电话 / 邮箱 / 编号": "Search customer / contact / phone / email / no.",
   "自动机构需每支出厂测试，交期会增加 2-3 天。": "Automatic mechanisms are tested unit by unit at the factory, adding 2-3 days to the lead time.",
   "125g/m² · 手感细腻 · UPF50+": "125 g/m² · fine hand feel · UPF50+",
@@ -176,6 +179,7 @@
   "性价比最高，广告伞与常规礼品伞首选": "Best value, first choice for promo and standard gift umbrellas",
   "按 1.18 系数加价，建议补足至": "factor 1.18 applied, suggest topping up to",
   "请填写手机号或邮箱，两者至少填一个": "Please enter a phone number or an email — at least one is required",
+  "请确认后端服务已启动、地址可访问；": "Make sure the backend is running and the address is reachable; ",
   "长柄经典款，可做弯钩手柄与木质配件": "Classic long-handle style, takes J-hook handles and wood fittings",
   "<b>下单成功 · 报价单编号 ": "<b>Order placed · quotation number ",
   "业务员工作台 · 代客报价与跟单": "Sales rep workspace · quote on behalf of customers and follow up",
@@ -187,6 +191,7 @@
   "尚未填写客户信息 · 报价单必填": "Customer details not filled in yet · required for the quotation",
   "手机号 / 邮箱<i>*</i>": "Phone / email<i>*</i>",
   "报价口径：元 / 支，未税出厂价": "Basis: ¥ / pc, ex-works price excl. tax",
+  "浏览器拦住了这个来源的跨域请求：": "The browser blocked this origin's cross-origin request: ",
   "」设置新密码（至少 6 位）：": "\" (at least 6 characters):",
   "密码已重置，该业务员需重新登录": "Password reset; this sales rep must sign in again",
   "弯钩 / 弯柄手柄只用于直杆伞": "J-hook / bent handles are straight umbrellas only",
@@ -828,6 +833,7 @@
   "选填": "Optional",
   "通用": "All-purpose",
   "邮箱": "Email",
+  "配置": "Configuration",
   "重置": "Reset",
   "钢杆": "Steel shaft",
   "钢骨": "Steel ribs",

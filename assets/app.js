@@ -15,10 +15,14 @@
 
   var $ = function (id) { return document.getElementById(id); };
   /* 导出 / 复制的纯文本走 I18N 的词表（这些字符串不进 DOM，翻译引擎的
-     MutationObserver 抓不到，必须手动过一次 tr()） */
-  function T(s) {
+     MutationObserver 抓不到，必须手动过一次 tr()）。
+     whole=true 表示 s 是拼好的整句：先看整句有没有词条，没有再按片段翻 —— 
+     分片翻译会漏掉夹在中间的全角标点，英文里就会残留「。」。 */
+  function T(s, whole) {
     var i = window.I18N;
-    return (i && i.t) ? i.t(String(s)) : String(s);
+    if (!i || !i.t) return String(s);
+    if (whole && i.dict && i.dict[s] != null) return String(i.dict[s]);
+    return i.t(String(s));
   }
   function langTag() {
     var i = window.I18N;
@@ -72,6 +76,16 @@
     return '';
   })();
 
+  /* 失败时探一下：后端到底通不通。
+     用 no-cors 发一个真实请求 —— 这个模式不看 CORS 头，能收到响应就说明
+     域名解析、隧道、服务进程都活着，那失败就只可能是被跨域拦了；
+     连它都失败，才是真的连不上（后端没启动 / 隧道地址过期 / 域名写错）。 */
+  function probeReachable() {
+    if (!API_BASE) return Promise.resolve(true);
+    return fetch(API_BASE + '/api/health', { mode: 'no-cors', cache: 'no-store' })
+      .then(function () { return true; }, function () { return false; });
+  }
+
   function api(path, opts) {
     var o = opts || {};
     var headers = { 'Content-Type': 'application/json' };
@@ -82,11 +96,31 @@
       headers: headers,
       body: o.body ? JSON.stringify(o.body) : undefined
     }).catch(function (err) {
-      var e = new Error('连不上服务器（' + url + '）。请确认后端服务已启动、地址可访问；' +
-        '如果前端是部署在 GitHub Pages 上的，还要检查 assets/config.js 里的 apiBase 是否填对了后端地址。');
-      e.network = true;
-      e.cause = err;
-      throw e;
+      var crossOrigin = !!API_BASE && API_BASE.indexOf(location.origin) !== 0;
+      return probeReachable().then(function (reachable) {
+        var e;
+        if (crossOrigin && reachable) {
+          /* 接口活着、只是这个来源没被放行 —— 原文案会把人往「后端没启动」
+             上引，白折腾半天。直接把两边的地址摆出来。
+             整句拼好再整体过一次 T：分片翻译会漏掉夹在中间的全角句号，
+             英文里就会冒出「。」，连接处也会少空格。 */
+          e = new Error(T(
+            '浏览器拦住了这个来源的跨域请求：' + location.origin + ' → ' + API_BASE + '。' +
+            '接口本身是通的，是后端的跨域白名单没放行该来源；' +
+            '要么把页面和接口放在同一个域名下，要么在服务器上启动时用 CORS_ORIGINS 加上 ' +
+            location.origin + '。', true).trim());
+          e.cors = true;
+        } else {
+          e = new Error(T(
+            '连不上服务器（' + url + '）。' +
+            '请确认后端服务已启动、地址可访问；' +
+            '如果前端是部署在 GitHub Pages 上的，还要检查 assets/config.js 里的 apiBase 是否填对了后端地址。', true));
+          e.cors = false;
+        }
+        e.network = true;
+        e.cause = err;
+        throw e;
+      });
     }).then(function (r) {
       return r.json().catch(function () { return { ok: false, error: '服务端返回异常' }; })
         .then(function (j) {
