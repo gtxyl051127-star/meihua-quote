@@ -335,6 +335,33 @@ function shapeQuote(row) {
   };
 }
 
+/* 一次把「登录 / 恢复会话」需要的订单数据全打包。
+   隧道只有十几 KB/s，登录后单独再打一次 /quotes 要多花 0.7–1.6 秒，
+   而登录响应本来就要回传，顺手带上就是省掉一次完整往返。 */
+function bootPayload(u) {
+  const where = [];
+  const args = [];
+  if (u.role === 'customer') { where.push('customer_id = ?'); args.push(u.id); }
+  const items = db.prepare(
+    `SELECT * FROM quotes ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
+     ORDER BY order_date DESC, id DESC LIMIT 500`
+  ).all(...args).map(shapeQuote);
+
+  const stat = db.prepare(
+    `SELECT status, COUNT(*) AS c FROM quotes ${u.role === 'customer' ? 'WHERE customer_id = ?' : ''} GROUP BY status`
+  ).all(...(u.role === 'customer' ? [u.id] : []));
+  const stats = { all: 0, new: 0, quoted: 0, follow: 0, won: 0, lost: 0 };
+  stat.forEach((s) => { stats[s.status] = s.c; stats.all += s.c; });
+
+  const byDay = db.prepare(
+    `SELECT order_date AS d, COUNT(*) AS c, SUM(total) AS amt FROM quotes
+     ${u.role === 'customer' ? 'WHERE customer_id = ?' : ''}
+     GROUP BY order_date ORDER BY order_date DESC LIMIT 60`
+  ).all(...(u.role === 'customer' ? [u.id] : []));
+
+  return { items, stats, byDay };
+}
+
 /* --------------------------------------------------------------- 路由 */
 const STATUSES = ['new', 'quoted', 'follow', 'won', 'lost'];
 /* 写库的跟进备注用中文状态名，前端切英文时整句可被词表逐段翻译 */
@@ -435,7 +462,7 @@ async function handleApi(req, res, url) {
                          VALUES ('customer',?,?,?,NULL,?,?,?,?,?)`)
       .run(name, phone || null, email || null, String(b.company || ''), String(b.city || ''), hash, salt, nowISO());
     const u = db.prepare('SELECT * FROM users WHERE id = ?').get(Number(r.lastInsertRowid));
-    return json(res, 200, { ok: true, user: publicUser(u), session: issueSession(u), created: true });
+    return json(res, 200, { ok: true, user: publicUser(u), session: issueSession(u), created: true, boot: bootPayload(u) });
   }
 
   if (p === '/auth/login' && m === 'POST') {
@@ -461,7 +488,7 @@ async function handleApi(req, res, url) {
       if (!u) return bad(404, '管理员账号不存在');
       if (!pwd || !verifyPwd(pwd, u.pwd_salt, u.pwd_hash)) return bad(401, '密码不正确');
       clearLoginFail(lk);
-      return json(res, 200, { ok: true, user: publicUser(u), session: issueSession(u) });
+      return json(res, 200, { ok: true, user: publicUser(u), session: issueSession(u), boot: bootPayload(u) });
     }
     if (role === 'rep') {
       const code = String(b.code || '').trim();
@@ -470,7 +497,7 @@ async function handleApi(req, res, url) {
       if (!u) return bad(404, '工号不存在，请联系管理员开通');
       if (!pwd || !verifyPwd(pwd, u.pwd_salt, u.pwd_hash)) return bad(401, '密码不正确');
       clearLoginFail(lk);
-      return json(res, 200, { ok: true, user: publicUser(u), session: issueSession(u) });
+      return json(res, 200, { ok: true, user: publicUser(u), session: issueSession(u), boot: bootPayload(u) });
     }
 
     /* 客户：手机号或邮箱都能登（有 @ 就按邮箱查，否则按手机号查） */
@@ -501,9 +528,10 @@ async function handleApi(req, res, url) {
     if (b.name || b.company) {
       db.prepare('UPDATE users SET name = COALESCE(NULLIF(?,\'\'), name), company = COALESCE(NULLIF(?,\'\'), company), city = COALESCE(NULLIF(?,\'\'), city) WHERE id = ?')
         .run(String(b.name || ''), String(b.company || ''), String(b.city || ''), u.id);
-      return json(res, 200, { ok: true, user: publicUser(db.prepare('SELECT * FROM users WHERE id = ?').get(u.id)), session: issueSession(u), created: false });
+      const u2 = db.prepare('SELECT * FROM users WHERE id = ?').get(u.id);
+      return json(res, 200, { ok: true, user: publicUser(u2), session: issueSession(u2), created: false, boot: bootPayload(u2) });
     }
-    return json(res, 200, { ok: true, user: publicUser(u), session: issueSession(u), created: false });
+    return json(res, 200, { ok: true, user: publicUser(u), session: issueSession(u), created: false, boot: bootPayload(u) });
   }
 
   if (p === '/auth/logout' && m === 'POST') {
@@ -515,7 +543,7 @@ async function handleApi(req, res, url) {
   if (p === '/auth/me' && m === 'GET') {
     const u = currentUser(req);
     if (!u) return fail(res, 401, '未登录');
-    return json(res, 200, { ok: true, user: publicUser(u) });
+    return json(res, 200, { ok: true, user: publicUser(u), boot: bootPayload(u) });
   }
 
   /* ---------- 报价单 ---------- */
@@ -826,14 +854,24 @@ function serveStatic(req, res, url) {
     /* 用「大小 + 修改时间」当 ETag：文件一改，标签就变，浏览器立刻拿新的。
        这样长缓存是安全的，也省掉每次上线都要用户手动刷新的麻烦。 */
     const etag = 'W/"' + st.size.toString(16) + '-' + Math.round(st.mtimeMs).toString(16) + '"';
+
+    /* 缓存策略分两档 —— 这是「用着很卡」的主因之一：
+       以前所有资源都发 no-cache，热缓存下浏览器仍需为每个文件回源一次
+       协商，而隧道单次往返就是 450~500ms，6 个资源串起来 3 秒起步。
+       资源文件名不带指纹，所以不能发 immutable；折中方案：
+         · 入口页 index.html：no-cache（每次协商，保证新版本立刻可见）
+         · 其余静态资源：max-age=300 + must-revalidate
+           5 分钟内直接用本地副本（0 次往返），过期后走 ETag 协商，
+           没变就是 304（几百字节），变了立刻拿到新文件。
+       改版时只要 index.html 变了，里面的 ?v= 查询串也会跟着变，
+       等于强制刷新子资源，不会被 5 分钟的窗口挡住。
+    */
+    const isEntry = rel === '/index.html';
     const headers = {
       'Content-Type': type,
       'Vary': 'Accept-Encoding',
       'ETag': etag,
-      /* 入口页每次都要问一遍（才能及时拿到新版本），其余静态资源
-         也走 ETag 协商：没变就回 304，一个 304 只有几百字节，
-         在 10KB/s 的线路上比重新下 87KB 快一百倍。 */
-      'Cache-Control': 'no-cache',
+      'Cache-Control': isEntry ? 'no-cache' : 'public, max-age=300, must-revalidate',
       'X-Content-Type-Options': 'nosniff'
     };
 
@@ -862,6 +900,39 @@ function serveStatic(req, res, url) {
   });
 }
 
+/* ---------------------------------------------------------------------------
+ * 进程兜底：不许因为一个请求出错就把整个服务带走
+ *
+ * 这里以前只有一个包在 async 回调里的同步 try/catch —— 它拦不住 await 之后
+ * 抛出的异常。Node 22 默认 --unhandled-rejections=throw，任何一个 Promise
+ * 拒绝都会直接杀掉进程。看护日志里那两次「后端没在跑 -> 启动 node server.js」
+ * 就是这么来的：客户正在下单，页面突然全白，看着就是「点了没反应」。
+ *
+ * 所以两件事都做：
+ *   1. 处理器内部自己兜住每个请求的 rejection（下面 .catch）；
+ *   2. 进程级再挂一层，万一还有漏网的，只记日志、不退出。
+ * 宁可留一个报错日志，也不能让在线的人撞上「服务已停止」。
+ * ------------------------------------------------------------------------- */
+process.on('unhandledRejection', (reason) => {
+  console.error('[unhandledRejection]', (reason && reason.stack) || reason);
+});
+process.on('uncaughtException', (err) => {
+  console.error('[uncaughtException]', (err && err.stack) || err);
+});
+
+/* 前端脚本打包：assets/ 下的 5 个源文件合成 assets/bundle.js。
+   每次启动都检查一遍，源文件比 bundle 新就自动重建 —— 这样改了 app.js
+   忘了跑构建也不会把旧代码发给客户。构建失败不影响启动（用已有的 bundle）。 */
+try {
+  const bundler = require(path.join(__dirname, 'data', 'build_bundle.cjs'));
+  if (bundler.isStale()) {
+    const r = bundler.build();
+    console.log('已重建 assets/bundle.js（' + r.bytes + ' 字节，合并 ' + r.files + ' 个源文件）');
+  }
+} catch (e) {
+  console.error('[bundle] 构建跳过：' + (e && e.message));
+}
+
 const server = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url, 'http://' + (req.headers.host || 'localhost'));
@@ -872,6 +943,10 @@ const server = http.createServer(async (req, res) => {
     if (!res.headersSent) json(res, 500, { ok: false, error: String((err && err.message) || err) });
     else res.end();
   }
+}).on('clientError', (err, socket) => {
+  /* 浏览器提前掐断连接（用户关了标签、刷新）会走到这里。
+     默认行为是销毁 socket，但如果不回一个 400 有些客户端会重试到天荒地老。 */
+  if (socket.writable) socket.end('HTTP/1.1 400 Bad Request\r\n\r\n');
 });
 
 /* 局域网地址：给同一 WiFi 下的同事 / 手机用 */

@@ -68,7 +68,8 @@
   var lead = {                   // 客户 / 跟单信息（两套面板共用一份）
     company: '', contact: '', phone: '', im: '', email: '', city: '', due: '', memo: ''
   };
-  var records = [];              // 服务端返回的报价单
+  var records = [];              // 当前筛选结果（渲染用）
+  var allRecords = [];           // 服务端返回的全量（本地筛选用）
   var stats = { all: 0, new: 0, quoted: 0, follow: 0, won: 0, lost: 0 };
   var activeRecord = null;       // 正在展示的那条记录
   var justOrdered = false;       // 刚下单成功：展示「关闭」而非导出 PDF
@@ -135,13 +136,12 @@
      失败也无所谓，真请求会照常报错。 */
   function warmUp() {
     if (!API_BASE) return;
-    for (var i = 0; i < 3; i++) {
-      try {
-        fetch(API_BASE + '/api/health?w=' + i + '-' + Date.now(),
-          { method: 'GET', cache: 'no-store', keepalive: true })
-          .catch(function () { /* 预热失败不影响任何流程，真请求会给出准确报错 */ });
-      } catch (e) { /* 老浏览器不支持 keepalive 也无妨 */ }
-    }
+    /* 只预热一次。以前连发 3 个，隧道是 HTTP/1.1 单连接、带宽只有十几 KB/s，
+       这 3 个请求会排在 /auth/me 前面，白白把恢复会话推迟一秒多。 */
+    try {
+      fetch(API_BASE + '/api/health', { method: 'GET', cache: 'no-store', keepalive: true })
+        .catch(function () { /* 预热失败不影响任何流程，真请求会给出准确报错 */ });
+    } catch (e) { /* 老浏览器不支持 keepalive 也无妨 */ }
   }
 
   /* 失败时探一下：后端到底通不通。
@@ -760,8 +760,11 @@
 
   function collectLeadHistory() {
     var seen = {}, out = [];
+    /* 历史客户取自全量，不受当前筛选影响 —— 否则搜了个关键词，
+       常用客户按钮就跟着 disappear 了。 */
+    var base = allRecords.length ? allRecords : records;
     /* 自己出的单排前面，其余可见的客户信息排在后面 */
-    var ordered = records.slice().sort(function (a, b) {
+    var ordered = base.slice().sort(function (a, b) {
       var am = me && a.repId === me.id ? 0 : 1;
       var bm = me && b.repId === me.id ? 0 : 1;
       return am - bm;
@@ -1137,7 +1140,7 @@
       token = j.session.token;
       me = j.user;
       try { localStorage.setItem(TOKEN_KEY, token); } catch (e) { /* ignore */ }
-      afterLogin(j.created || registering);
+      afterLogin(j.created || registering, j.boot);
     }).catch(function (e) {
       $('gateErr').textContent = e.message || '登录失败';
     }).then(function () {
@@ -1148,7 +1151,7 @@
     });
   }
 
-  function afterLogin(created) {
+  function afterLogin(created, boot) {
     hideGate();
     paintIdentity();
     /* 下单页默认留空：只有历史客户信息可以一键带入，绝不预先塞当前账号的资料 */
@@ -1162,10 +1165,15 @@
        现在立刻切过去，表格区域自己显示加载态，数据到了再填。 */
     setView(landingView());
 
-    var jobs = [refreshQuotes()];
+    /* 登录响应已经带回了全量订单，先画上；万一服务端是老版本没带 boot，
+       再补一次请求兜底。 */
+    var hadBoot = applyBoot(boot);
+    if (!hadBoot) paintQuotesLoading(true);
+
+    var jobs = [hadBoot ? Promise.resolve() : loadQuotes()];
     if (isAdmin()) jobs.push(refreshStaff());
     return Promise.all(jobs).then(function () {
-      renderLeadHistory();
+      if (!hadBoot) renderLeadHistory();
       toast(created ? '账号已开通，' + (isRep() ? '开始接单吧' : '开始选配吧')
         : (isAdmin() ? '欢迎回来，' + me.name + '（管理员）' : '欢迎回来，' + me.name));
     });
@@ -1219,6 +1227,7 @@
       token = '';
       me = null;
       records = [];
+      allRecords = [];
       activeRecord = null;
       try { localStorage.removeItem(TOKEN_KEY); } catch (e) { /* ignore */ }
       paintIdentity();
@@ -1245,42 +1254,76 @@
     });
   }
 
-  function refreshQuotes() {
-    if (!me) { records = []; renderMine(); renderLedger(); renderOrders(); return Promise.resolve(); }
-    var qs = [];
+  /* ---------------------------------------------------------------
+     筛选改成在本地做。
+
+     以前每动一次筛选（点状态标签、敲一个字、勾「只看我名下」）都重发
+     GET /api/quotes，把整张表再拉一遍。走隧道一次 0.5～1.6 秒，于是
+     点个「待跟进」要等一秒多才变，键盘输入更是每 220ms 就排一个请求。
+     而单据本来就不多（当前 7 条），全量数据登录时已经在内存里了，
+     本地筛一遍是 0 毫秒的事。请求只留两类：真正的重新取数、以及写操作。 */
+  function matchKw(r, kw) {
+    if (!kw) return true;
+    var hay = [r.no, r.company, r.contact, r.phone, r.email, r.summary, r.repName, r.repCode]
+      .map(function (v) { return String(v == null ? '' : v).toLowerCase(); })
+      .join('\u0001');
+    return hay.indexOf(kw) >= 0;
+  }
+
+  function localFilter(list) {
     /* 业务员用跟单台的筛选器，管理员用全部订单页的筛选器 */
     var sfx = isAdmin() ? 'ao' : 'ledger';
-    var kw = ($(sfx + 'Search') && $(sfx + 'Search').value || '').trim();
-    var st = ($(sfx + 'Filter') && $(sfx + 'Filter').value || 'all');
-    var from = ($(sfx + 'From') && $(sfx + 'From').value || '');
-    var to = ($(sfx + 'To') && $(sfx + 'To').value || '');
-    var mine = ($('ledgerMine') && $('ledgerMine').checked) ? '1' : '0';
-    var repCode = ($('aoRep') && $('aoRep').value || '');
+    var kw = String(($(sfx + 'Search') && $(sfx + 'Search').value) || '').trim().toLowerCase();
+    var st = ($(sfx + 'Filter') && $(sfx + 'Filter').value) || 'all';
+    var from = ($(sfx + 'From') && $(sfx + 'From').value) || '';
+    var to = ($(sfx + 'To') && $(sfx + 'To').value) || '';
+    var mineOnly = isRep() && $('ledgerMine') && $('ledgerMine').checked;
+    var repCode = ($('aoRep') && $('aoRep').value) || '';
 
-    if (isStaff()) {
-      if (kw) qs.push('q=' + encodeURIComponent(kw));
-      if (st && st !== 'all') qs.push('status=' + st);
-      if (from) qs.push('from=' + from);
-      if (to) qs.push('to=' + to);
-      if (isRep() && mine === '1') qs.push('mine=1');
-      if (isAdmin() && repCode) qs.push('rep=' + encodeURIComponent(repCode));
-    }
-    /* 只有「首次还没有任何数据」时才显示读取提示。
-       已有数据后再刷新（改筛选、切页签）不该把表格清空，
-       否则每次筛选都闪一下白，看着比慢更难受。 */
-    if (!records.length) paintQuotesLoading(true);
-    return api('/quotes' + (qs.length ? '?' + qs.join('&') : '')).then(function (j) {
-      records = j.items || [];
+    return list.filter(function (r) {
+      if (st && st !== 'all' && r.status !== st) return false;
+      if (from && String(r.orderDate || '') < from) return false;
+      if (to && String(r.orderDate || '') > to) return false;
+      if (mineOnly && (!me || r.repId !== me.id)) return false;
+      if (repCode && r.repCode !== repCode) return false;
+      return matchKw(r, kw);
+    });
+  }
+
+  /* 本地筛完直接重绘：这个路径上一次网络请求都没有 */
+  function applyFilters() {
+    if (!me) { allRecords = []; records = []; renderMine(); renderLedger(); renderOrders(); return; }
+    records = localFilter(allRecords);
+    renderMine();
+    renderLedger();
+    renderOrders();
+  }
+
+  /* 真正去服务端取全量。只在登录、刷新、写完库之后调用。 */
+  function loadQuotes() {
+    if (!me) { allRecords = []; records = []; renderMine(); renderLedger(); renderOrders(); return Promise.resolve(); }
+    if (!allRecords.length) paintQuotesLoading(true);
+    return api('/quotes').then(function (j) {
+      allRecords = j.items || [];
       stats = j.stats || stats;
       paintStats();
-      renderMine();
-      renderLedger();
-      renderOrders();
+      applyFilters();
       renderLeadHistory();
     }).catch(function (e) {
       if (e.status === 401) { token = ''; me = null; paintIdentity(); showGate('登录已过期，请重新登录'); }
       else toast('读取报价单失败：' + e.message);
     });
+  }
+
+  /* 登录响应里已经带了全量订单（服务端 boot 字段），直接落地，不再补一次请求 */
+  function applyBoot(boot) {
+    if (!boot) return false;
+    allRecords = boot.items || [];
+    stats = boot.stats || stats;
+    paintStats();
+    applyFilters();
+    renderLeadHistory();
+    return true;
   }
 
   function paintStats() {
@@ -1346,7 +1389,13 @@
       quoteNo = j.quote.no;
       renderSheet(r);
       toast('下单成功，报价单已生成：' + j.quote.no);
-      return refreshQuotes();
+      /* 新单刚落库，本地补进去就能立刻看到，不必再拉一次全量 */
+      if (j.quote) allRecords.unshift(j.quote);
+      stats[j.quote.status] = (stats[j.quote.status] || 0) + 1;
+      stats.all += 1;
+      paintStats();
+      applyFilters();
+      return Promise.resolve();
     }).catch(function (e) {
       if (e.status === 401) { showGate('登录已过期，请重新登录'); return; }
       toast('下单失败：' + e.message);
@@ -1451,10 +1500,39 @@
         sel.appendChild(o);
       });
       sel.value = rec.status;
+      var prevStatus = rec.status;
       sel.addEventListener('change', function () {
-        api('/quotes/' + rec.id, { method: 'PATCH', body: { status: sel.value } })
-          .then(function () { toast('已标记为「' + STATUS_TXT[sel.value] + '」'); return refreshQuotes(); })
-          .catch(function (e) { toast('更新失败：' + e.message); });
+        var next = sel.value;
+        /* 乐观更新：状态徽章立刻变色，PATCH 在路上。
+          以前是等 PATCH 回来再整表重拉一次，一个下拉要点一秒多才认。 */
+        sel.className = 'st ' + next;
+        if (stats[prevStatus] > 0) stats[prevStatus] -= 1;
+        stats[next] = (stats[next] || 0) + 1;
+        rec.status = next;
+        paintStats();
+        api('/quotes/' + rec.id, { method: 'PATCH', body: { status: next } })
+          .then(function (j) {
+            prevStatus = next;
+            /* 服务端会把「状态改为…」写进 action 字段，用它覆盖本地那条，
+               时间列和跟进备注才不会停在旧值上。 */
+            if (j && j.quote) {
+              var idx = allRecords.indexOf(rec);
+              if (idx >= 0) allRecords[idx] = j.quote;
+            }
+            toast('已标记为「' + STATUS_TXT[next] + '」');
+            applyFilters();
+          })
+          .catch(function (e) {
+            /* 失败就退回原状态，不能让界面停在假成功上 */
+            if (stats[next] > 0) stats[next] -= 1;
+            stats[prevStatus] = (stats[prevStatus] || 0) + 1;
+            rec.status = prevStatus;
+            sel.value = prevStatus;
+            sel.className = 'st ' + prevStatus;
+            paintStats();
+            applyFilters();
+            toast('更新失败：' + e.message);
+          });
       });
       tdStatus.appendChild(sel);
 
@@ -1473,9 +1551,18 @@
       bClaim.type = 'button';
       bClaim.title = '把这条报价单挂到自己名下';
       bClaim.addEventListener('click', function () {
+        bClaim.disabled = true;
         api('/quotes/' + rec.id, { method: 'PATCH', body: { status: rec.status, repCode: me.code, action: '认领跟进：' + me.name } })
-          .then(function () { toast('已认领，客户归你跟进'); return refreshQuotes(); })
-          .catch(function (e) { toast('认领失败：' + e.message); });
+          .then(function () {
+            /* 认领结果本地改掉即可，不用把整张表再拉一遍 */
+            rec.repId = me.id;
+            rec.repName = me.name;
+            rec.repCode = me.code;
+            toast('已认领，客户归你跟进');
+            applyFilters();
+          })
+          .catch(function (e) { toast('认领失败：' + e.message); })
+          .then(function () { bClaim.disabled = false; });
       });
       ops.appendChild(bOpen);
       ops.appendChild(bCopy);
@@ -1630,7 +1717,8 @@
       body: { name: String(name).trim(), code: String(code).trim(), phone: String(phone).trim() }
     }).then(function () {
       toast('已保存');
-      return refreshStaff().then(refreshQuotes);
+      /* 改了工号会影响单据上的 rep_code，必须重新取数，不能只本地改 */
+      return refreshStaff().then(loadQuotes);
     }).catch(function (e) { toast('保存失败：' + e.message); });
   }
 
@@ -1843,21 +1931,21 @@
       });
     });
 
-    /* ---- 台账筛选 ---- */
+    /* ---- 台账筛选（全部本地，0 网络） ---- */
     var debounce;
     $('ledgerSearch').addEventListener('input', function () {
       clearTimeout(debounce);
-      debounce = setTimeout(refreshQuotes, 220);
+      debounce = setTimeout(applyFilters, 60);
     });
     $('ledgerFilter').addEventListener('change', function () {
       Array.prototype.forEach.call(document.querySelectorAll('#statRow .stat'), function (s) {
         s.classList.toggle('active', s.dataset.status === $('ledgerFilter').value);
       });
-      refreshQuotes();
+      applyFilters();
     });
-    $('ledgerFrom').addEventListener('change', refreshQuotes);
-    $('ledgerTo').addEventListener('change', refreshQuotes);
-    $('ledgerMine').addEventListener('change', refreshQuotes);
+    $('ledgerFrom').addEventListener('change', applyFilters);
+    $('ledgerTo').addEventListener('change', applyFilters);
+    $('ledgerMine').addEventListener('change', applyFilters);
     $('btnLedgerExport').addEventListener('click', exportCsv);
 
     Array.prototype.forEach.call(document.querySelectorAll('.stat'), function (s) {
@@ -1869,22 +1957,22 @@
         Array.prototype.forEach.call(document.querySelectorAll(scope), function (x) {
           x.classList.toggle('active', x === s);
         });
-        refreshQuotes();
+        applyFilters();
       });
     });
 
-    /* ---- 管理员：全部订单筛选 ---- */
+    /* ---- 管理员：全部订单筛选（同样本地） ---- */
     var aoS = $('aoSearch');
     if (aoS) {
       var t2 = null;
       aoS.addEventListener('input', function () {
         clearTimeout(t2);
-        t2 = setTimeout(refreshQuotes, 220);
+        t2 = setTimeout(applyFilters, 60);
       });
-      $('aoFilter').addEventListener('change', refreshQuotes);
-      $('aoFrom').addEventListener('change', refreshQuotes);
-      $('aoTo').addEventListener('change', refreshQuotes);
-      $('aoRep').addEventListener('change', refreshQuotes);
+      $('aoFilter').addEventListener('change', applyFilters);
+      $('aoFrom').addEventListener('change', applyFilters);
+      $('aoTo').addEventListener('change', applyFilters);
+      $('aoRep').addEventListener('change', applyFilters);
       $('btnAoExport').addEventListener('click', exportCsv);
     }
 
@@ -2005,11 +2093,11 @@
       sync();
       /* 同上：先把人送到目标页面，再让数据自己追上来 */
       setView(landingView());
-      var jobs = [refreshQuotes()];
+      var hadBoot = applyBoot(j.boot);
+      if (!hadBoot) paintQuotesLoading(true);
+      var jobs = [hadBoot ? Promise.resolve() : loadQuotes()];
       if (isAdmin()) jobs.push(refreshStaff());
-      return Promise.all(jobs);
-    }).then(function () {
-      renderLeadHistory();
+      return Promise.all(jobs).then(function () { if (!hadBoot) renderLeadHistory(); });
     }).catch(function () {
       token = '';
       try { localStorage.removeItem(TOKEN_KEY); } catch (e) { /* ignore */ }
