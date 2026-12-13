@@ -4,6 +4,11 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>梅花伞 · 定制报价系统 | 客户自助选配 · 业务员跟单</title>
+<!-- 后端在隧道另一头（跨源）时，DNS / TCP / TLS 这三步要花 0.5–3 秒。
+     提前握手，等页面脚本跑到发请求那一步，连接已经就绪，能省掉整整一轮。
+     地址与 assets/config.js 里的 apiBase 一致；同源部署时这几行不起作用。 -->
+<link rel="preconnect" href="https://meihualong.serveousercontent.com" crossorigin>
+<link rel="dns-prefetch" href="https://meihualong.serveousercontent.com">
 <link rel="stylesheet" href="assets/styles.css">
 </head>
 <body data-role="" data-view="config">

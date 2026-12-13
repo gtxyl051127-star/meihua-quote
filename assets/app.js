@@ -120,6 +120,21 @@
     return '';
   })();
 
+  /* 连接预热：跨源（GitHub Pages → serveo 隧道）时，浏览器要先建 TCP、
+     再做 TLS 握手才能发第一个请求。隧道那头在公网上，这一步实测 0.5–3 秒，
+     而它只在「第一个请求」付一次，之后同源连接复用。所以页面一解析到
+     API_BASE，就先发一个最轻的 /api/health 把它焐热；用户还在输账号密码的
+     那几秒，握手已经做完了，点登录就只剩一个往返。
+     用 GET + 不带自定义头 = 简单请求，不触发 OPTIONS 预检（预检也是一个往返）。
+     失败也无所谓，真请求会照常报错。 */
+  function warmUp() {
+    if (!API_BASE) return;
+    try {
+      fetch(API_BASE + '/api/health', { method: 'GET', cache: 'no-store', keepalive: true })
+        .catch(function () { /* 预热失败不影响任何流程，真请求会给出准确报错 */ });
+    } catch (e) { /* 老浏览器不支持 keepalive 也无妨 */ }
+  }
+
   /* 失败时探一下：后端到底通不通。
      用 no-cors 发一个真实请求 —— 这个模式不看 CORS 头，能收到响应就说明
      域名解析、隧道、服务进程都活着，那失败就只可能是被跨域拦了；
@@ -1980,6 +1995,10 @@
       b.classList.toggle('active', Number(b.dataset.qty) === Number(state.qty));
     });
   }
+
+  /* 预热必须在启动时就发起，不能等 init（init 要等 DOMContentLoaded）。
+     脚本是 defer 的，执行时 DOM 已解析完但资源可能还在下，这一行越早越好。 */
+  warmUp();
 
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', init);
