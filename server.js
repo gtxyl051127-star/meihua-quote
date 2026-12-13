@@ -339,6 +339,17 @@ function allowOrigin(origin) {
   if (origin === 'null') return 'null';
   if (isLocalOrLan(origin)) return origin;
   if (/^https:\/\/([a-z0-9-]+\.)*github\.io$/.test(origin)) return origin;
+  /* serveo 隧道：固定子域（meihua2026.serveo.net）以及每次分配的
+     *.serveousercontent.com。页面可能由隧道发出（同源，走不到这里），
+     也可能从 GitHub Pages 打开再来调这个接口（跨源，必须放行）。 */
+  if (/^https:\/\/([a-z0-9-]+\.)*serveo\.net$/.test(origin)) return origin;
+  if (/^https:\/\/[a-z0-9-]+\.serveousercontent\.com$/.test(origin)) return origin;
+  /* Cloudflare 隧道：临时隧道（*.trycloudflare.com，每次重启会变）和
+     命名隧道绑定的自有域名、以及 Cloudflare 的 cfargotunnel 域名。
+     页面由隧道直接发出时是同源、走不到这里；这里管的是「页面在 GitHub Pages、
+     接口在隧道」那种跨源调用的情形 —— 不写死具体子域，否则换个隧道就登不进去。 */
+  if (/^https:\/\/[a-z0-9-]+\.trycloudflare\.com$/.test(origin)) return origin;
+  if (/^https:\/\/([a-z0-9-]+\.)*cfargotunnel\.com$/.test(origin)) return origin;
   if (CORS_ORIGINS.indexOf(origin) >= 0) return origin;
   /* 不认识的来源：不回 Access-Control-Allow-Origin（而不是回一个别的域名）。
      回一个对不上的值会让浏览器报「含糊的 CORS 错误」，语义也更错。 */

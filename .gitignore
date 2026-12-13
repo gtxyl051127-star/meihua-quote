@@ -82,3 +82,11 @@ data/_tunnel.err.log
 # 固定域名隧道：凭据和本地配置只留本机
 data/cloudflared/
 data/public-url.txt
+
+# ---------------- 闀挎湡鍦板潃闅ч亾锛氬瘑閽ユ案涓嶈繘浠撳簱 ----------------
+data/_serveo/
+data/_serveo.err
+data/_serveo.out
+data/_serveo_known_hosts
+data/_tunnelkey/
+data/_tunnel_known_hosts

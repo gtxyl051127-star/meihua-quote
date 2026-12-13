@@ -41,6 +41,22 @@
   }
   function signed(d) { return d ? (d > 0 ? ' +' + P.money(d) : ' −' + P.money(-d)) : ''; }
 
+  /* 页面是不是放在「纯静态托管」上（只发文件、不跑后端）？
+     GitHub Pages / Netlify / Vercel / Cloudflare Pages 这类域名永远不会有接口，
+     所以只能去 config.js 里找后端地址；其余域名（隧道域名、自己的服务器域名）
+     一律优先同源 —— 页面既然是这个后端发出来的，接口就在同一个域名下。 */
+  function servedByStaticHost() {
+    var h = (location.hostname || '').toLowerCase();
+    if (!h) return false;
+    if (/(^|\.)github\.io$/.test(h)) return true;
+    if (/(^|\.)gitlab\.io$/.test(h)) return true;
+    if (/(^|\.)netlify\.app$/.test(h)) return true;
+    if (/(^|\.)vercel\.app$/.test(h)) return true;
+    if (/(^|\.)pages\.dev$/.test(h)) return true;
+    if (/(^|\.)surge\.sh$/.test(h)) return true;
+    return false;
+  }
+
   /* ===================================================================== */
   /* 身份与接口                                                            */
   /* ===================================================================== */
@@ -83,21 +99,23 @@
         局域网 http://192.168.x.x:8080/ 、云服务器 http://47.x.x.x:8080/ 都走这条
      3. 页面域名正好就是配置里的后端域名（= 隧道域名直接发的页面）→ 同源 ''，
         这样 https://meihua.example.com/ 本身就是完整入口，不必再绕 GitHub Pages
-     4. assets/config.js 里的 window.PLUM_CONFIG.apiBase —— 前端在 GitHub Pages 时填这里
-     5. 同源 '' —— 本地/局域网/自建服务器走这条
-     6. 双击 index.html（file://）→ 兜底指向本机 8080，免得满屏 Failed to fetch */
+     4. 页面不在静态托管上（隧道域名 / 自有域名，页面就是后端发的）→ 同源 ''
+     5. assets/config.js 里的 window.PLUM_CONFIG.apiBase —— 前端在 GitHub Pages 时填这里
+     6. 同源 '' —— 本地/局域网/自建服务器走这条
+     7. 双击 index.html（file://）→ 兜底指向本机 8080，免得满屏 Failed to fetch */
   var API_BASE = (function () {
     var q = new URLSearchParams(location.search).get('api');
     if (q) return q.replace(/\/+$/, '');
     if (servedByOwnBackend()) return '';
     var cfg = window.PLUM_CONFIG;
-    if (cfg && cfg.apiBase) {
-      var base = String(cfg.apiBase).replace(/\/+$/, '');
-      /* 页面地址和后端地址是同一个域名 —— 说明这份页面就是后端自己发的，
-         走同源，省掉一次跨域预检，也不会因为 CORS 配错而登不进去。 */
-      if (base === location.origin) return '';
-      return base;
-    }
+    var fromCfg = (cfg && cfg.apiBase) ? String(cfg.apiBase).replace(/\/+$/, '') : '';
+    /* 页面放在静态托管（GitHub Pages 等）上 —— 那儿没有接口，只能用配置里的地址。 */
+    if (servedByStaticHost()) return fromCfg;
+    /* 其余的域名（serveo 隧道、自有服务器）页面就是后端自己发的，直接同源。
+       以前这里无条件读 config.js，结果是：隧道域名打开页面时，接口被指向
+       config.js 里写死的另一个域名，跨域被拦，满屏「浏览器拦住了这个来源」。 */
+    if (location.protocol === 'http:' || location.protocol === 'https:') return '';
+    if (fromCfg) return fromCfg;
     if (location.protocol === 'file:') return 'http://127.0.0.1:8080';
     return '';
   })();
