@@ -14,7 +14,7 @@ window.PLUM_CONFIG = {
   // 这个文件只在「页面被放到纯静态托管」时才起作用（GitHub Pages / Netlify 等）。
   // 那时页面本身没有接口，只能靠这个地址找后端 —— 所以填的是固定域名。
   //
-  // 如果页面是由后端自己发出来的（serveo 隧道域名、局域网 IP、本机 8080），
+  // 如果页面是由后端自己发出来的（api.gtxyl.com、局域网 IP、本机 8080），
   // app.js 会直接走同源，根本不看这一行，所以这里填什么都不影响那些入口。
-  apiBase: 'https://meihualong.serveousercontent.com'
+  apiBase: 'https://api.gtxyl.com'
 };

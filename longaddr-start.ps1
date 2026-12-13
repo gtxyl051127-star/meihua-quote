@@ -1,4 +1,4 @@
-# ============================================================================
+﻿# ============================================================================
 #  梅花伞 · 长期地址启动（后端 + 隧道，断线自动重连）
 # ----------------------------------------------------------------------------
 #  用法：双击「长期地址启动.bat」。
@@ -172,6 +172,7 @@ $sshArgs = @(
 )
 
 $round = 0
+$subFail = 0
 while ($true) {
   $round++
   Say ''
@@ -216,6 +217,7 @@ while ($true) {
         }
         Say ''
         Say ('  [隧道已就绪] ' + $publicUrl) Green
+        $subFail = 0
       } else {
         Say ''
         Say ('  [注意] serveo 给的地址不是固定子域：' + $actualUrl) Yellow
@@ -250,10 +252,18 @@ while ($true) {
   }
   if ($stopReason -eq 'subdomain') {
     if (-not $proc.HasExited) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }
+    $subFail++
     Say ''
-    Say ('子域 ' + $sub + ' 被占了，或者这个账号的隧道开满了。') Red
-    Say '换一个子域：双击「长期地址配置.bat」，选 A 时换个名字（例如 meihua888）。' Yellow
-    Pause-Exit 1
+    Say ('子域 ' + $sub + ' 这次没抢到（第 ' + $subFail + ' 次）。') Yellow
+    Say '最常见的原因：上一个隧道刚断，serveo 还占着这个名字几十秒，等一会就能拿回来。' Gray
+    if ($subFail -ge 6) {
+      Say '连试 6 次都没拿到，说明这个名字被别人占了。' Red
+      Say '换一个子域：双击「长期地址配置.bat」，选 A 时换个名字（例如 meihua888）。' Yellow
+      Pause-Exit 1
+    }
+    Say '60 秒后自动重试（按 Ctrl+C 可以退出）...' Gray
+    Start-Sleep -Seconds 60
+    continue
   }
 
   Say ''

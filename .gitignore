@@ -83,10 +83,22 @@ data/_tunnel.err.log
 data/cloudflared/
 data/public-url.txt
 
-# ---------------- 闀挎湡鍦板潃闅ч亾锛氬瘑閽ユ案涓嶈繘浠撳簱 ----------------
+# ---------------- 长期地址隧道：密钥永不进仓库 ----------------
 data/_serveo/
 data/_serveo.err
 data/_serveo.out
 data/_serveo_known_hosts
 data/_tunnelkey/
 data/_tunnel_known_hosts
+# 常驻看护（keepalive.ps1）的运行时产物
+data/_ka*.out
+data/_ka*.err
+data/_keepalive.log
+data/_ka_login.json
+data/_e2e_*
+
+# 排查过程留下的临时日志/脚本/pid（全部以下划线开头，一律不进仓库）
+data/_*
+data/subdomain.txt
+data/tunnel.pid
+data/public-url.txt
