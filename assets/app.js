@@ -64,21 +64,23 @@
 
   /* 这张页面是不是由我们自己的 server.js 直接发出来的？
      是的话就走同源，不用管 config.js 里填的隧道地址 ——
-     这样同一个 WiFi 的人用 http://192.168.x.x:8080/ 打开就能直接登录。 */
+     这样同事用 http://192.168.x.x:8080/、或云服务器 http://47.x.x.x:8080/
+     打开都能直接登录。判断依据：页面来自 localhost 或某个 IP 字面量。
+     静态托管（GitHub Pages / Netlify 等）永远跑在域名上，不会用裸 IP。 */
   function servedByOwnBackend() {
     if (location.protocol !== 'http:' && location.protocol !== 'https:') return false;
     var h = location.hostname;
-    if (h === 'localhost' || h === '127.0.0.1' || h === '[::1]') return true;
-    if (/^10\./.test(h)) return true;                       // 10.x.x.x
-    if (/^192\.168\./.test(h)) return true;                 // 家用/办公 WiFi
-    if (/^172\.(1[6-9]|2\d|3[01])\./.test(h)) return true;  // 172.16-31.x.x
-    if (/^169\.254\./.test(h)) return true;                 // 网线直连的链路本地地址
+    if (!h) return false;
+    if (h === 'localhost') return true;
+    if (/^\d{1,3}(\.\d{1,3}){3}$/.test(h)) return true;   // IPv4 字面量（含 127.0.0.1、192.168.x.x、公网 IP）
+    if (h.charAt(0) === '[' || h.indexOf(':') >= 0) return true;  // IPv6 字面量
     return false;
   }
 
   /* 接口根地址，优先级从高到低：
      1. URL 上的 ?api=https://xxx  —— 临时指向别的后端，不改文件
-     2. 本机 / 局域网 IP 打开（由 server.js 自己发页面）→ 同源 ''
+     2. 页面由裸 IP / localhost 打开（= server.js 自己发的）→ 同源 ''，
+        局域网 http://192.168.x.x:8080/ 、云服务器 http://47.x.x.x:8080/ 都走这条
      3. assets/config.js 里的 window.PLUM_CONFIG.apiBase —— 正式部署（GitHub Pages）填这里
      4. 同源 '' —— 本地/局域网/自建服务器走这条
      5. 双击 index.html（file://）→ 兜底指向本机 8080，免得满屏 Failed to fetch */
