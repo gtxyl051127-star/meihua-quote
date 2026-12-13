@@ -19,6 +19,12 @@ if errorlevel 1 (
 
 echo 正在启动服务，请稍候...
 echo.
+echo 下面会打印两个地址：
+echo   本机访问    —— 你自己这台电脑用
+echo   局域网访问  —— 同一个 WiFi 的同事、手机用这个（IP 地址，不用域名）
+echo.
+echo 例：http://192.168.2.55:8080/
+echo.
 
 start "" http://127.0.0.1:8080/
 
