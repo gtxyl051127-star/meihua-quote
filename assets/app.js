@@ -126,13 +126,22 @@
      API_BASE，就先发一个最轻的 /api/health 把它焐热；用户还在输账号密码的
      那几秒，握手已经做完了，点登录就只剩一个往返。
      用 GET + 不带自定义头 = 简单请求，不触发 OPTIONS 预检（预检也是一个往返）。
+
+     发 3 条而不是 1 条：后端走的是 HTTP/1.1（隧道这头不支持多路复用），
+     一条连接同时只能跑一个请求。登录成功后会同时打 /quotes 和 /admin/reps，
+     两条新请求各自要重新握手 —— 实测这 2 秒纯是握手钱。预先开 3 条，
+     后面并发请求直接捡现成的。
+     每条带不同的 cache-busting 参数，否则浏览器会合并成一次请求。
      失败也无所谓，真请求会照常报错。 */
   function warmUp() {
     if (!API_BASE) return;
-    try {
-      fetch(API_BASE + '/api/health', { method: 'GET', cache: 'no-store', keepalive: true })
-        .catch(function () { /* 预热失败不影响任何流程，真请求会给出准确报错 */ });
-    } catch (e) { /* 老浏览器不支持 keepalive 也无妨 */ }
+    for (var i = 0; i < 3; i++) {
+      try {
+        fetch(API_BASE + '/api/health?w=' + i + '-' + Date.now(),
+          { method: 'GET', cache: 'no-store', keepalive: true })
+          .catch(function () { /* 预热失败不影响任何流程，真请求会给出准确报错 */ });
+      } catch (e) { /* 老浏览器不支持 keepalive 也无妨 */ }
+    }
   }
 
   /* 失败时探一下：后端到底通不通。
