@@ -879,6 +879,36 @@
 <!-- 5 个脚本合成 1 个：serveo 隧道把并发请求串行化，每多一个请求就多约 0.5 秒。
        合成后冷启动只要 3 次往返（html / css / js），而不是 7 次。
        源文件仍在 assets/ 下各自保留，重新合并：node data/build_bundle.cjs -->
-<script defer src="assets/bundle.js?v=20261213"></script>
+<script defer src="assets/bundle.js?v=20261213" onerror="window.__plumBundleOk=false"></script>
+<script>
+/* bundle.js 拉不到时的兜底：直接按原顺序加载 5 个源文件。
+   教训 —— 2026-12-13 那次「网页很卡、点了没反应」，实际是部署脚本漏拷了
+   bundle.js，线上 404，于是页面一个 JS 都没跑，按钮全是死的，也不报错。
+   有了这段兜底，最坏情况退回到 7 次往返，但功能一定可用。 */
+(function () {
+  var loaded = false;
+  function loadFallback() {
+    if (loaded || window.__plumFallbackRunning) return;
+    if (window.I18N && window.UmbrellaPricing && window.PLUM_CONFIG) return; // 已经跑起来了
+    window.__plumFallbackRunning = true;
+    var files = ['assets/config.js', 'assets/i18n.dict.js', 'assets/i18n.js',
+      'assets/pricing.js', 'assets/app.js?v=20261213'];
+    (function next(i) {
+      if (i >= files.length) { loaded = true; return; }
+      var s = document.createElement('script');
+      s.src = files[i];
+      s.async = false;                 // 保持顺序：app.js 依赖前面几个
+      s.onload = function () { next(i + 1); };
+      s.onerror = function () { next(i + 1); };
+      document.body.appendChild(s);
+    })(0);
+  }
+  if (window.__plumBundleOk === false) { loadFallback(); return; }
+  window.addEventListener('load', function () {
+    // bundle 请求成功也可能内容为空/被拦截，这里按「关键全局是否就位」判断。
+    if (!window.PLUM_CONFIG || !window.I18N || !window.UmbrellaPricing) loadFallback();
+  });
+})();
+</script>
 </body>
 </html>
