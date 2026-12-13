@@ -158,11 +158,25 @@ function Start-ServeoTunnel {
   return $false
 }
 
+# 判断「公网到底通不通」。
+#
+# 这里是整个脚本最容易把好隧道误杀的地方，所以判据必须克制：
+#   serveo 单次往返常态 0.5～1.2 秒，尖峰能到 8 秒；偶发一两次超时
+#   完全正常。以前只打一次、12 秒超时就当失败，攒够 3 次就杀隧道 ——
+#   杀掉之后 serveo 会把子域名锁住几分钟，于是「卡一下」被放大成
+#   整站 7～10 分钟打不开（见 data\_keepalive.log 里 19:33 和 02:04 两段）。
+#
+# 现在：单次检查内部重试 3 遍（每遍 8 秒），任何一遍通就算通。
+# 也就是说，要判一次「失败」，得连着 3 遍、约半分钟内一次都没通。
 function PublicOk {
-  try {
-    $r = Invoke-WebRequest "$publicUrl/api/health" -TimeoutSec 12 -UseBasicParsing
-    return ($r.StatusCode -eq 200)
-  } catch { return $false }
+  for ($k = 1; $k -le 3; $k++) {
+    try {
+      $r = Invoke-WebRequest "$publicUrl/api/health" -TimeoutSec 8 -UseBasicParsing
+      if ($r.StatusCode -eq 200) { return $true }
+    } catch { }
+    if ($k -lt 3) { Start-Sleep -Seconds 4 }
+  }
+  return $false
 }
 
 # 前端 apiBase 和正式地址不一致，页面就会连不上后端 —— 记一次，别每轮刷屏
@@ -234,18 +248,25 @@ while ($true) {
   }
 
   # ---------- 3) 公网可达性（每 3 轮 ≈ 90 秒一次）----------
+  #
+  # 先说清楚为什么这里几乎不该杀隧道：
+  #   ssh 自己带了 ServerAliveInterval=30 / CountMax=3，链路真断了，
+  #   ssh 会在 90 秒内自行退出，下一轮就会被「隧道没在跑」分支补起来。
+  #   反过来，我们主动杀掉一个还活着的会话，serveo 会锁住子域名几分钟，
+  #   那才是真正让人打不开站的原因（日志里两次 7～10 分钟的空窗都是这么来的）。
+  # 所以：只在「连续 4 次（≈6 分钟）都打不通」时才动手，且杀掉后多等一会儿。
   if (($cycle % 3) -eq 0) {
     if (PublicOk) {
-      if ($pubMiss -gt 0) { W "公网已恢复" }
+      if ($pubMiss -gt 0) { W "公网已恢复（之前连续失败 $pubMiss 次）" }
       $pubMiss = 0
     } else {
       $pubMiss++
-      W "公网健康检查失败（连续 $pubMiss 次）"
-      if ($pubMiss -ge 3) {
-        W "隧道假活 -> 杀掉重连"
+      W "公网健康检查失败（连续 $pubMiss 次，本轮已内部重试 3 遍）"
+      if ($pubMiss -ge 4) {
+        W "隧道连续 6 分钟打不通 -> 杀掉重连（注意：serveo 可能锁住 $sub 几分钟）"
         $tun | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
         $pubMiss = 0
-        $needStart = 60
+        $needStart = 90
         continue
       }
     }

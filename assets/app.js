@@ -136,8 +136,16 @@
      失败也无所谓，真请求会照常报错。 */
   function warmUp() {
     if (!API_BASE) return;
-    /* 只预热一次。以前连发 3 个，隧道是 HTTP/1.1 单连接、带宽只有十几 KB/s，
-       这 3 个请求会排在 /auth/me 前面，白白把恢复会话推迟一秒多。 */
+    /* 有令牌时不要预热 —— 反而更慢。
+       隧道是 HTTP/1.1，一条连接同时只跑一个请求（实测 3 个并发串成 3.1 秒，
+       加速比 0.95x，等于完全串行）。刷新页面时真正的关键路径是
+       /auth/me（拿身份），如果先塞一条 /api/health 进去，它必然排在
+       /auth/me 前面，白白多花整整一个往返。握手那点钱由 index.html 里的
+       <link rel="preconnect"> 先垫掉了，不需要再发一条真请求去焐。
+       没有令牌时不冲突：那会儿用户在输账号密码，隧道空着，预热正好。 */
+    var hasToken = false;
+    try { hasToken = !!localStorage.getItem(TOKEN_KEY); } catch (e) { hasToken = false; }
+    if (hasToken) return;
     try {
       fetch(API_BASE + '/api/health', { method: 'GET', cache: 'no-store', keepalive: true })
         .catch(function () { /* 预热失败不影响任何流程，真请求会给出准确报错 */ });
@@ -181,12 +189,51 @@
     if (token) {
       url += (url.indexOf('?') >= 0 ? '&' : '?') + '_t=' + encodeURIComponent(token);
     }
+
+    /* 超时：以前这里没有上限。隧道偶尔会「连接established 了但数据不回」——
+       浏览器就那样干等，按钮一直转，用户看到的就是「点了没反应」。
+       实测正常请求 0.5–1.7 秒，给 20 秒足够宽容；到点主动 abort，
+       走的是同一个失败分支，于是能落到「连不上服务器」的明确提示上，
+       而不是无限转圈。调用方想更急可以传 o.timeout。 */
+    var ms = o.timeout || 20000;
+    var ctl = null;
+    var timer = null;
+    try {
+      if (typeof AbortController === 'function') {
+        ctl = new AbortController();
+        timer = setTimeout(function () {
+          try { ctl.abort(); } catch (e) { /* ignore */ }
+        }, ms);
+      }
+    } catch (e) { ctl = null; }
+
     return fetch(url, {
       method: method,
       headers: headers,
-      body: o.body ? JSON.stringify(o.body) : undefined
+      body: o.body ? JSON.stringify(o.body) : undefined,
+      signal: ctl ? ctl.signal : undefined
+    }).then(function (r) {
+      if (timer) clearTimeout(timer);
+      return r;
+    }, function (err) {
+      if (timer) clearTimeout(timer);
+      throw err;
     }).catch(function (err) {
+      /* 到点 abort 会走到这里。它是「服务器活着但这次没回」，
+         跟「根本连不上」是两回事，文案不能混，否则又把人引去查后端有没有启动。 */
+      var timedOut = !!(err && (err.name === 'AbortError' || err.code === 20));
       var crossOrigin = !!API_BASE && API_BASE.indexOf(location.origin) !== 0;
+      /* 超时了就别再探活：那又是一次 0.5 秒以上的往返，等于让已经觉得卡的
+         人多等一轮，而且探出来「通」也改变不了「这次没回」的事实。 */
+      if (timedOut) {
+        var et = new Error(T(
+          '等了 ' + Math.round(ms / 1000) + ' 秒服务器还没回应（' + url + '）。' +
+          '接口本身可能是好的，只是这条线路此刻太慢；请稍等几秒再点一次。', true).trim());
+        et.timeout = true;
+        et.network = true;
+        et.cause = err;
+        return Promise.reject(et);
+      }
       return probeReachable().then(function (reachable) {
         var e;
         if (crossOrigin && reachable) {
@@ -1085,6 +1132,18 @@
     $('gate').classList.remove('open');
     document.body.classList.remove('locked');
     $('gateErr').textContent = '';
+  }
+
+  /* 撤掉启动占位。index.html 的 head 里那段脚本负责「显不显示」，
+     这里负责「什么时候收」：身份拿到、或者判定没有身份、或者彻底失败。
+     无论走哪条路都必须调用一次 —— 漏掉的话用户就被一块遮罩永久挡在外面。 */
+  function bootDone() {
+    if (window.__plumBootDone) return;
+    window.__plumBootDone = true;
+    document.documentElement.className =
+      document.documentElement.className.replace(/\s*boot-armed\b/, '');
+    var b = $('boot');
+    if (b && b.parentNode) b.parentNode.removeChild(b);
   }
 
   function doLogin() {
@@ -2082,27 +2141,54 @@
     document.addEventListener('langchange', onLangChange);
 
     try { token = localStorage.getItem(TOKEN_KEY) || ''; } catch (e) { token = ''; }
-    if (!token) { showGate(); return; }
+    if (!token) { bootDone(); showGate(); return; }
 
-    api('/auth/me').then(function (j) {
-      me = j.user;
-      hideGate();
-      paintIdentity();
-      lead = blankLead();
-      paintLead();
-      sync();
-      /* 同上：先把人送到目标页面，再让数据自己追上来 */
-      setView(landingView());
-      var hadBoot = applyBoot(j.boot);
-      if (!hadBoot) paintQuotesLoading(true);
-      var jobs = [hadBoot ? Promise.resolve() : loadQuotes()];
-      if (isAdmin()) jobs.push(refreshStaff());
-      return Promise.all(jobs).then(function () { if (!hadBoot) renderLeadHistory(); });
-    }).catch(function () {
-      token = '';
-      try { localStorage.removeItem(TOKEN_KEY); } catch (e) { /* ignore */ }
-      showGate();
-    });
+    /* 慢线路下第一次没问到很正常。留着重试几次，成功就悄悄把人送回原处，
+       失败也把令牌留着 —— 下次刷新还能接着用，不用重新输账号。 */
+    var tries = 0;
+    (function restore() {
+      tries++;
+      api('/auth/me', { timeout: 12000 }).then(function (j) {
+        me = j.user;
+        hideGate();
+        paintIdentity();
+        lead = blankLead();
+        paintLead();
+        sync();
+        /* 同上：先把人送到目标页面，再让数据自己追上来 */
+        setView(landingView());
+        var hadBoot = applyBoot(j.boot);
+        if (!hadBoot) paintQuotesLoading(true);
+        /* 身份、视图、台账数据都已就位，这时候撤遮罩，用户看到的第一眼就是
+           完整的界面 —— 而不是先看到空表格再跳成有数据。 */
+        bootDone();
+        var jobs = [hadBoot ? Promise.resolve() : loadQuotes()];
+        if (isAdmin()) jobs.push(refreshStaff());
+        return Promise.all(jobs).then(function () { if (!hadBoot) renderLeadHistory(); });
+      }).catch(function (err) {
+        /* 只有「令牌过期」才该清掉重登。网络慢、连不上是「这次没问到」，
+           不是「你没身份」；以前一律清，结果线路卡一下就把人踢下线，
+           下次还得重新输账号 —— 用户说的「卡」有一半是这么来的。 */
+        var expired = !!(err && err.status === 401);
+        if (expired) {
+          token = '';
+          try { localStorage.removeItem(TOKEN_KEY); } catch (e) { /* ignore */ }
+          bootDone();
+          showGate();
+          return;
+        }
+        /* 网络类失败：遮罩先撤掉，让人看得见登录框，但底下继续安静重试。 */
+        bootDone();
+        if (tries < 3) {
+          /* 整句（含色号）一起过 T：词表按最长匹配吃掉前面那句，
+             剩下的全角括号由单字表转成半角，英文里才不会冒出「1/3）」。 */
+          showGate(T('网络有点慢，正在重新连接…（' + tries + '/3）', true).trim());
+          setTimeout(restore, tries * 2500);
+        } else {
+          showGate(T('暂时连不上服务器，登录状态先留着，稍后会自动恢复。', true).trim());
+        }
+      });
+    })();
 
     Array.prototype.forEach.call($('g-qtyPreset').children, function (b) {
       b.classList.toggle('active', Number(b.dataset.qty) === Number(state.qty));

@@ -1,5 +1,5 @@
 /* 自动生成，勿手改 —— 源 data/dict_*.json + data/build_i18n.js
- * 条目：878　生成时间：2026-12-12T13:33:39.645Z
+ * 条目：885　生成时间：2026-12-13T17:03:45.856Z
  * 键按长度倒序，i18n.js 用单条正则做最长匹配替换。 */
 (function (root, dict) {
   if (typeof module === "object" && module.exports) module.exports = dict;
@@ -67,6 +67,7 @@
   "<tr><td>预估交期</td><td class=\"num\">": "<tr><td>Estimated lead time</td><td class=\"num\">",
   "加急 15-20 天，单价 +15%，5000 支以上需分批发货。": "Rush is 15-20 days, unit price +15%; above 5000 pcs we ship in batches.",
   "手机号或邮箱，例如 13800000001 / li@qq.com": "Phone or email, e.g. 13800000001 / li@qq.com",
+  "）。接口本身可能是好的，只是这条线路此刻太慢；请稍等几秒再点一次。": "). The API itself is probably fine — this route is just slow right now. Give it a few seconds and try again.",
   "<span class=\"opt-foot\"><span>起订 ": "<span class=\"opt-foot\"><span>MOQ ",
   "<span>客户确认：______________</span>": "<span>Customer confirmation: ______________</span>",
   "<tr><td>单价</td><td class=\"num\">¥": "<tr><td>Unit price</td><td class=\"num\">¥",
@@ -102,6 +103,7 @@
   "业务员代客报价时填写，生成后自动入库并挂在本人名下": "Filled in by the sales rep quoting on the customer's behalf; saved automatically and assigned to the rep once generated",
   "全自动开收机构只做折叠伞型，直杆伞做全自动需另议。": "Full-auto open/close mechanisms are only made for folding types; full-auto on a straight umbrella must be quoted separately.",
   "手机号需为 11 位，例如 13800000001": "A phone number must be 11 digits, e.g. 13800000001",
+  "暂时连不上服务器，登录状态先留着，稍后会自动恢复。": "Cannot reach the server right now. Your sign-in is kept — it will recover automatically in a moment.",
   "最主流的商务 / 礼品定制伞型，折叠后约 28cm": "The most popular business / gift custom type, about 28 cm folded",
   "140g/m² · 哑光高级感 · 防水 4 级": "140 g/m² · matte premium look · water resistance class 4",
   "例如：年会礼品，需在伞面印公司 logo 与年份": "e.g. annual party gift, company logo and year printed on the canopy",
@@ -197,6 +199,7 @@
   "弯钩 / 弯柄手柄只用于直杆伞": "J-hook / bent handles are straight umbrellas only",
   "木质 / 竹质杆只支持手动开收": "Wood / bamboo shafts support manual open/close only",
   "登录密码（新注册至少 6 位）": "Password (at least 6 characters for new sign-ups)",
+  "网络较慢，正在重试连接服务器…": "The network is slow — retrying the connection…",
   "（深色布需白底打底 +1.5）": " (dark fabric needs white base +1.5)",
   "中高端定制主力，色彩饱和度高": "Mainstay of mid-to-high-end custom work, high color saturation",
   "只有管理员可以管理业务员账号": "Only an administrator can manage sales rep accounts",
@@ -217,6 +220,7 @@
   "折叠伞一般不做到 16 骨": "Folding umbrellas rarely go up to 16 ribs",
   "木质 / 竹质杆无自动机构": "Wood / bamboo shafts have no auto mechanism",
   "管理员账号<i>*</i>": "Administrator account<i>*</i>",
+  "网络有点慢，正在重新连接…": "The network is a bit slow — reconnecting…",
   "补充的手机号需为 11 位": "The additional phone number must be 11 digits",
   "补充的邮箱格式不对，请检查": "The additional email format is invalid; please check",
   "该手机号已注册，请直接登录": "This phone number is already registered — please sign in instead",
@@ -270,6 +274,7 @@
   "选填，方便业务员加微信": "Optional — makes it easier for your sales rep to add you on WeChat",
   "高尔夫 / 大伞面常用": "Common for golf / large canopies",
   " 支；可选开收方式：": " pcs; available opening mechanisms: ",
+  " 秒服务器还没回应（": "s and the server has not answered (",
   " 计价，建议凑单至 ": " applied, suggest topping up to ",
   "<b>说明：</b>": "<b>Notes: </b>",
   "交期 20-25 天": "Lead time 20-25 days",
@@ -305,6 +310,7 @@
   "无权修改他人报价单": "You are not allowed to change another user's quotation",
   "无权查看他人报价单": "You are not allowed to view another user's quotation",
   "梅花伞-跟单台账-": "Plum Umbrella-Follow-up Ledger-",
+  "正在恢复登录状态…": "Restoring your session…",
   "电泳黑漆，观感统一": "Electrophoretic black paint for a uniform look",
   "登录 / 进入系统": "Sign in / Enter",
   "竹木骨只能配直杆伞": "Bamboo/wood ribs pair with straight umbrellas only",
@@ -713,6 +719,7 @@
   "硬纸筒": "Hard tube",
   "磁吸扣": "Magnetic clip",
   "竹木骨": "Bamboo/wood ribs",
+  "等了 ": "Waited ",
   "管理员": "Administrator",
   "纤维杆": "Fiber shaft",
   "纱卡布": "Twill fabric",

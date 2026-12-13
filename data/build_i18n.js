@@ -330,6 +330,22 @@ const MANUAL = {
   '；该材质需开模（600 元），起订 500 支以上。':
     '; this material needs a mold (CNY 600) and a minimum order of 500 pcs.',
   ' · 加急 ×1.15': ' · rush ×1.15',
+
+  /* 启动占位与「慢线路」文案。
+     这些字符串出现在刷新后的头两秒，正是用户判断「是不是卡死了」的时候，
+     英文用户看到的必须是同一套说法，不能留在中文。 */
+  '正在恢复登录状态…': 'Restoring your session…',
+  '网络较慢，正在重试连接服务器…': 'The network is slow — retrying the connection…',
+  '网络有点慢，正在重新连接…': 'The network is a bit slow — reconnecting…',
+  '暂时连不上服务器，登录状态先留着，稍后会自动恢复。':
+    'Cannot reach the server right now. Your sign-in is kept — it will recover automatically in a moment.',
+
+  /* 超时文案是「拼接 + 动态秒数/地址」，只能按片段入表：
+     片段本身带上后面的全角标点，才不会先被单字表翻成中英混排。 */
+  '等了 ': 'Waited ',
+  ' 秒服务器还没回应（': 's and the server has not answered (',
+  '）。接口本身可能是好的，只是这条线路此刻太慢；请稍等几秒再点一次。':
+    '). The API itself is probably fine — this route is just slow right now. Give it a few seconds and try again.',
 };
 
 for (const k of Object.keys(MANUAL)) put(k, MANUAL[k], 'manual');
