@@ -17,6 +17,7 @@ const http = require('node:http');
 const os = require('node:os');
 const fs = require('node:fs');
 const path = require('node:path');
+const zlib = require('node:zlib');
 const crypto = require('node:crypto');
 const { DatabaseSync } = require('node:sqlite');
 
@@ -232,11 +233,25 @@ if (SEED_DEMO) {
 /* --------------------------------------------------------------- 工具 */
 function json(res, code, obj) {
   const body = JSON.stringify(obj);
-  res.writeHead(code, {
+  const head = {
     'Content-Type': 'application/json; charset=utf-8',
-    'Cache-Control': 'no-store',
-    'Content-Length': Buffer.byteLength(body)
-  });
+    'Cache-Control': 'no-store'
+  };
+  /* 接口也压缩：订单列表一次就是 6KB，压完只剩 1.3KB。
+     走隧道的时候这点体积极其要命 —— 每个请求的底价都在 1 秒左右，
+     能少一个来回就少一秒。 */
+  if (res.req && body.length >= GZ_MIN && /\bgzip\b/.test(String(res.req.headers['accept-encoding'] || ''))) {
+    try {
+      const z = zlib.gzipSync(Buffer.from(body), { level: 6 });
+      head['Content-Encoding'] = 'gzip';
+      head['Vary'] = 'Accept-Encoding';
+      head['Content-Length'] = z.length;
+      res.writeHead(code, head);
+      return res.end(z);
+    } catch (e) { /* 压不了就发明文，绝不因此报错 */ }
+  }
+  head['Content-Length'] = Buffer.byteLength(body);
+  res.writeHead(code, head);
   res.end(body);
 }
 function fail(res, code, msg) { json(res, code, { ok: false, error: msg }); }
@@ -757,6 +772,24 @@ function isPublicPath(relPath) {
   return PUBLIC_DIRS.has(parts[0]);
 }
 
+/* 静态资源压缩缓存：key = 路径|mtime|大小，文件一改就自动失效。
+   之前的实测：这台机器对公网的出口只有 ~10-25KB/s，而首页一套资源
+   明文有 273KB，不压缩就得等十几秒 —— 这是「点了没反应」的头号原因。 */
+const gzCache = new Map();
+const GZ_TYPES = /^(text\/|application\/(javascript|json)|image\/svg)/;
+const GZ_MIN = 512;
+
+function gzipCached(file, st) {
+  const key = file + '|' + st.mtimeMs + '|' + st.size;
+  const hit = gzCache.get(key);
+  if (hit) return hit;
+  const buf = zlib.gzipSync(fs.readFileSync(file), { level: 6 });
+  /* 缓存别无限长：超过 200 个就整体丢掉重建 */
+  if (gzCache.size > 200) gzCache.clear();
+  gzCache.set(key, buf);
+  return buf;
+}
+
 function serveStatic(req, res, url) {
   let rel = decodeURIComponent(url.pathname);
   if (rel === '/' || rel === '') rel = '/index.html';
@@ -778,12 +811,43 @@ function serveStatic(req, res, url) {
       res.writeHead(404, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
       return res.end('<h1>404</h1><p>页面不存在</p>');
     }
-    res.writeHead(200, {
-      'Content-Type': MIME[path.extname(file).toLowerCase()] || 'application/octet-stream',
-      'Content-Length': st.size,
+
+    const type = MIME[path.extname(file).toLowerCase()] || 'application/octet-stream';
+    /* 用「大小 + 修改时间」当 ETag：文件一改，标签就变，浏览器立刻拿新的。
+       这样长缓存是安全的，也省掉每次上线都要用户手动刷新的麻烦。 */
+    const etag = 'W/"' + st.size.toString(16) + '-' + Math.round(st.mtimeMs).toString(16) + '"';
+    const headers = {
+      'Content-Type': type,
+      'Vary': 'Accept-Encoding',
+      'ETag': etag,
+      /* 入口页每次都要问一遍（才能及时拿到新版本），其余静态资源
+         也走 ETag 协商：没变就回 304，一个 304 只有几百字节，
+         在 10KB/s 的线路上比重新下 87KB 快一百倍。 */
       'Cache-Control': 'no-cache',
       'X-Content-Type-Options': 'nosniff'
-    });
+    };
+
+    if (req.headers['if-none-match'] === etag) {
+      res.writeHead(304, headers);
+      return res.end();
+    }
+
+    const acceptGzip = /\bgzip\b/.test(String(req.headers['accept-encoding'] || ''));
+    if (acceptGzip && st.size >= GZ_MIN && GZ_TYPES.test(type)) {
+      let body;
+      try { body = gzipCached(file, st); }
+      catch (e) { body = null; }
+      if (body) {
+        headers['Content-Encoding'] = 'gzip';
+        headers['Content-Length'] = body.length;
+        res.writeHead(200, headers);
+        res.end(body);
+        return;
+      }
+    }
+
+    headers['Content-Length'] = st.size;
+    res.writeHead(200, headers);
     fs.createReadStream(file).pipe(res);
   });
 }

@@ -132,11 +132,17 @@
 
   function api(path, opts) {
     var o = opts || {};
-    var headers = { 'Content-Type': 'application/json' };
+    var method = o.method || 'GET';
+    var headers = {};
+    /* GET/HEAD 不带 Content-Type：带了就变成「非简单请求」，浏览器会先发一次
+       OPTIONS 预检。跨源时每个预检都是一个完整往返（隧道上约 1 秒），
+       而 GET 根本没有请求体，这个头纯属给自己加活。
+       只有真正带 body 的请求才需要声明 JSON。 */
+    if (o.body) headers['Content-Type'] = 'application/json';
     if (token) headers.Authorization = 'Bearer ' + token;
     var url = API_BASE + '/api' + path;
     return fetch(url, {
-      method: o.method || 'GET',
+      method: method,
       headers: headers,
       body: o.body ? JSON.stringify(o.body) : undefined
     }).catch(function (err) {
@@ -1109,10 +1115,17 @@
     lead = blankLead();
     paintLead();
     sync();
-    if (isAdmin()) refreshStaff();
-    refreshQuotes().then(function () {
+
+    /* 先落地到目标页面再等数据。
+       以前是「等 /quotes 回来 → 才切视图」，于是点完登录人还站在登录框上，
+       隧道一慢就是三四秒的完全静默 —— 用户只会觉得「卡死了/没反应」。
+       现在立刻切过去，表格区域自己显示加载态，数据到了再填。 */
+    setView(landingView());
+
+    var jobs = [refreshQuotes()];
+    if (isAdmin()) jobs.push(refreshStaff());
+    return Promise.all(jobs).then(function () {
       renderLeadHistory();
-      setView(landingView());
       toast(created ? '账号已开通，' + (isRep() ? '开始接单吧' : '开始选配吧')
         : (isAdmin() ? '欢迎回来，' + me.name + '（管理员）' : '欢迎回来，' + me.name));
     });
@@ -1182,6 +1195,16 @@
   /* ===================================================================== */
   /* 报价单：生成 / 读取                                                   */
   /* ===================================================================== */
+  /* 数据还没回来时，表格区域要明确说「正在读取」，而不是一片空白。
+     空白会让人以为页面没反应 —— 恰恰是慢线路下最容易被误读的形态。 */
+  function paintQuotesLoading(on) {
+    ['ledgerEmpty', 'aoEmpty', 'mineEmpty'].forEach(function (id) {
+      var n = $(id);
+      if (!n) return;
+      if (on) { n.style.display = ''; n.textContent = T('正在读取…'); }
+    });
+  }
+
   function refreshQuotes() {
     if (!me) { records = []; renderMine(); renderLedger(); renderOrders(); return Promise.resolve(); }
     var qs = [];
@@ -1202,6 +1225,10 @@
       if (isRep() && mine === '1') qs.push('mine=1');
       if (isAdmin() && repCode) qs.push('rep=' + encodeURIComponent(repCode));
     }
+    /* 只有「首次还没有任何数据」时才显示读取提示。
+       已有数据后再刷新（改筛选、切页签）不该把表格清空，
+       否则每次筛选都闪一下白，看着比慢更难受。 */
+    if (!records.length) paintQuotesLoading(true);
     return api('/quotes' + (qs.length ? '?' + qs.join('&') : '')).then(function (j) {
       records = j.items || [];
       stats = j.stats || stats;
@@ -1936,9 +1963,11 @@
       lead = blankLead();
       paintLead();
       sync();
-      if (isAdmin()) refreshStaff();
+      /* 同上：先把人送到目标页面，再让数据自己追上来 */
       setView(landingView());
-      return refreshQuotes();
+      var jobs = [refreshQuotes()];
+      if (isAdmin()) jobs.push(refreshStaff());
+      return Promise.all(jobs);
     }).then(function () {
       renderLeadHistory();
     }).catch(function () {
