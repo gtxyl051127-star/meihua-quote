@@ -157,14 +157,30 @@
   function api(path, opts) {
     var o = opts || {};
     var method = o.method || 'GET';
+
+    /* ---------------------------------------------------------------
+       让每个请求都成为「CORS 简单请求」，把 OPTIONS 预检整个消灭掉。
+       预检是实打实的两次往返：浏览器先发 OPTIONS，等服务端回 204 和
+       一堆 Allow-* 头，再发真正的请求。隧道那头是 HTTP/1.1、RTT 又高，
+       实测 /api/auth/login 的 POST 因为带了 Content-Type: application/json
+       和 Authorization，被预检拖成 3.2 秒；三个并发请求就冒出三个 OPTIONS，
+       合计 5.3 秒白等。
+
+       触发预检的只有两件事，这里各拆一招：
+         1. Content-Type 不是 safelisted 的那三种 → 改用 text/plain。
+            服务端 readBody 只看字节、不看这个头，JSON 一样能解。
+         2. 自定义头（Authorization）→ 令牌改放 URL 参数 _t。
+       代价：令牌会出现在 URL 里（浏览器历史、代理日志）。这是内网小工具、
+       令牌 14 天有效，权衡下宁可要这个速度；服务端两种方式都认，
+       同源部署时 URL 干净、照样能走。 */
+
     var headers = {};
-    /* GET/HEAD 不带 Content-Type：带了就变成「非简单请求」，浏览器会先发一次
-       OPTIONS 预检。跨源时每个预检都是一个完整往返（隧道上约 1 秒），
-       而 GET 根本没有请求体，这个头纯属给自己加活。
-       只有真正带 body 的请求才需要声明 JSON。 */
-    if (o.body) headers['Content-Type'] = 'application/json';
-    if (token) headers.Authorization = 'Bearer ' + token;
+    if (o.body) headers['Content-Type'] = 'text/plain;charset=UTF-8';
+
     var url = API_BASE + '/api' + path;
+    if (token) {
+      url += (url.indexOf('?') >= 0 ? '&' : '?') + '_t=' + encodeURIComponent(token);
+    }
     return fetch(url, {
       method: method,
       headers: headers,

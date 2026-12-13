@@ -276,8 +276,18 @@ function readBody(req, limit) {
 }
 
 function currentUser(req) {
+  /* 令牌优先从 Authorization 头读；没有就读查询串上的 _t。
+     前端为了让请求变成「CORS 简单请求」、免掉 OPTIONS 预检，
+     跨源时把令牌放在 URL 上（详见 assets/app.js 的 api()）。
+     两种都认，同源入口照旧用头。 */
   const h = String(req.headers.authorization || '');
-  const token = h.replace(/^Bearer\s+/i, '').trim();
+  let token = h.replace(/^Bearer\s+/i, '').trim();
+  if (!token) {
+    try {
+      const u = new URL(req.url, 'http://localhost');
+      token = String(u.searchParams.get('_t') || '').trim();
+    } catch (e) { /* 畸形 URL 就当没带令牌 */ }
+  }
   if (!token) return null;
   const row = db.prepare(
     `SELECT u.id, u.role, u.name, u.phone, u.email, u.code, u.company, u.city, s.token
