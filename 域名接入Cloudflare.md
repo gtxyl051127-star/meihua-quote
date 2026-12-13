@@ -1,76 +1,95 @@
-# 把 gtxyl.com 接入 Cloudflare（命名隧道的前置步骤）
+# 把 gtxyl.com 接入 Cloudflare（命名隧道）
 
-> 目标：让 `https://api.gtxyl.com` 永远指向你电脑上的梅花伞后端（Cloudflare 命名隧道）。
+> 目标：让 `https://api.gtxyl.com` 永远指向你电脑上的梅花伞后端（Cloudflare 命名隧道 meihua）。
 >
-> **前提**：域名必须先在 Cloudflare 里"添加站点"，并把 NS 从 Bluehost 换成 Cloudflare 给的两个。
-> 这一步不可跳过 —— Cloudflare 隧道只能绑定"在 Cloudflare 里的域名"。
+> **现状（2026-12-13 17:45 实测）**：
+> - Cloudflare 里 `gtxyl.com` 站点已添加成功，状态 **pending**（等 NS 切换）
+> - 5 条 DNS 记录已补齐、逐条核对无误（含两条 MX）
+> - 隧道 **meihua 已建好**，`api.gtxyl.com` 的 CNAME 已绑上，隧道 status=healthy
+> - 本机 `keepalive.ps1` 已改为守护命名隧道，后端和隧道都在跑
+> - **只剩一件事：到 Bluehost 把 NS 改成 Cloudflare 给的两个**
 >
-> ⚠️ **这个域名正在用 Google 收发邮件**。切 NS 时如果 MX 记录没先建好，邮件当天就断。
-> 下面第 2 步就是先建记录、后切 NS。
+> ⚠️ **这个域名正在用 Google 收发邮件**。MX 记录已经在 Cloudflare 里建好了，
+>    NS 一切换就无缝接管，邮件不会断。但切完当天务必按第 3 步验证一次。
 
 ---
 
-## 现有 DNS 记录（2026-12-13 实测，迁移后必须逐条对上）
+## 现在要做的事（只有一步）
 
-| 类型 | 名称 | 值 | 说明 |
-|---|---|---|---|
-| A | `gtxyl.com`（@） | `34.202.63.170` | Bluehost 上的老站，是否保留看你 |
-| CNAME | `www` | `gtxyl.com` | 跟随 apex |
-| MX | `gtxyl.com`（@） | `smtp.google.com`，优先级 **1** | **Google Workspace 收信，绝对不能丢** |
-| MX | `gtxyl.com`（@） | `enpbqcjni2toqfkhru2grvcpgsxcz5yesnnhnr3mmll3nw3lghga.mx-verification.google.com`，优先级 **15** | Google 的 MX 验证记录，一并保留 |
-| TXT | `gtxyl.com`（@） | `google-site-verification=pvA7ZucNOBsFFq6dyWNUq-amc0FLZKy2DQE5eZXYDy4` | 搜索控制台验证 |
+### 到 Bluehost 改 NS
 
-NS：`ns1.bluehost.com` / `ns2.bluehost.com`（注册商 Bluehost，域名 2027-07-04 到期）
-
----
-
-## 操作顺序（顺序错了会断邮件）
-
-### 第 1 步：在 Cloudflare 添加站点（不改任何东西）
-
-1. 打开 https://dash.cloudflare.com/ → **Add a site**（添加站点）
-2. 输入 `gtxyl.com` → 选 **Free** 套餐
-3. Cloudflare 会自动扫描现有记录，**扫完先别点继续**，先做第 2 步的核对
-4. 它会给你两个 NS，形如 `xxx.ns.cloudflare.com` / `yyy.ns.cloudflare.com` —— **先记下来，什么都别改**
-
-### 第 2 步：在 Cloudflare 里把上面 5 条记录补齐/核对
-
-在 Cloudflare 的 **DNS → Records** 里逐条对照上表：
-
-- **MX 两条必须有**，优先级分别是 1 和 15。少了就是邮件断。
-- TXT 那条 `google-site-verification` 保留（代理状态无所谓，TXT 不受影响）。
-- `www` 的 CNAME 保留，**代理状态先设成「仅 DNS / 灰云」**，等确认老站还要不要再说。
-- apex 的 A `34.202.63.170` 保留，同样先灰云。
-
-> 核对方法：Cloudflare 的 DNS 列表和你上表 5 条一一对上，数量、类型、值、优先级都不能差。
-
-### 第 3 步：到 Bluehost 改 NS
-
-Bluehost 后台 → Domains → `gtxyl.com` → Nameservers → 改成第 1 步 Cloudflare 给的那两个。
-
-> 生效一般 5 分钟到几小时。生效判断：`Resolve-DnsName gtxyl.com -Type NS` 变成 `*.ns.cloudflare.com`。
-
-### 第 4 步：验证邮件没断（切完立刻做）
+Bluehost 后台 → **Domains** → `gtxyl.com` → **Nameservers** → 选「自定义 / custom」，
+把两个都换成：
 
 ```
-nslookup -type=mx gtxyl.com 8.8.8.8
+colette.ns.cloudflare.com
+sage.ns.cloudflare.com
 ```
-必须还能看到 `smtp.google.com`（pref 1）。同时用任意邮箱给 `你@gtxyl.com` 发一封信，确认能收到。
 
-### 第 5 步：建隧道 + 绑域名（我来做）
+保存即可。生效一般 5 分钟到几小时（多数在 30 分钟内）。
 
-NS 生效后，跑一次 `data\cloudflared.exe tunnel login`（浏览器里选 `gtxyl.com` → Authorize），
-然后我执行：
+**判断生效**（在 PowerShell 里跑）：
 
-- 建隧道 `meihua`
-- `api.gtxyl.com` → 这条隧道 → `http://127.0.0.1:8080`
-- 改 `assets/config.js` 的 `apiBase` 为 `https://api.gtxyl.com`，提交推送
-- 验证 `https://api.gtxyl.com/api/health` 返回 `{"ok":true}`
+```powershell
+Resolve-DnsName gtxyl.com -Type NS
+```
+
+看到 `colette.ns.cloudflare.com` / `sage.ns.cloudflare.com` 就是切好了。
+
+> ⚠️ 别用「apex 有没有 A 记录」来判断 —— 域名还没切时 `Resolve-DnsName gtxyl.com -Type A`
+> 也会返回 Cloudflare 的 `162.159.24.80` 之类（本机缓存/CDN 侧），看着像生效了其实没有。
+> **只认 NS 记录，或者只认 `api.gtxyl.com` 能不能解析。**
+
+### 生效后自动完成的部分（不用你做）
+
+- Cloudflare 侧：zone 从 pending → **active**，边缘证书自动签发
+- `api.gtxyl.com` 自动解析到隧道
+- 本机看护每 90 秒探一次 `https://api.gtxyl.com/api/health`，通了会在
+  `data\_keepalive.log` 里写「公网已恢复」；之前它会一直写「DNS 还没切」并跳过检查
+  （这是正常行为，不会反复重启隧道）
+- 前端 `assets/config.js` 的 `apiBase` 已经是 `https://api.gtxyl.com` 并已推送部署
+
+### 验证
+
+```powershell
+Invoke-WebRequest https://api.gtxyl.com/api/health -UseBasicParsing | Select-Object -Expand Content
+```
+
+应返回 `{"ok":true,"service":"meihua-quote",...}`。也可以直接开
+`https://gtxyl051127-star.github.io/meihua-quote/` 登录，页面会自动调 `api.gtxyl.com`。
 
 ---
 
-## 如果不想动 DNS
+## 已在 Cloudflare 里的记录（对照用，别删）
 
-域名一旦换 NS，邮件、老站、以后所有记录都归 Cloudflare 管，风险都在你自己手上。
-**不想承担这个风险，就别走这条路** —— 改用一个免费固定域名的隧道（ngrok 免费档），
-地址同样永久不变，且完全不碰 `gtxyl.com` 的任何记录。见 `长期地址.md` 的对比表。
+| 类型 | 名称 | 值 | 代理 | 说明 |
+|---|---|---|---|---|
+| A | `gtxyl.com`（@） | `34.202.63.170` | 仅 DNS | Bluehost 上的老站 |
+| CNAME | `www` | `gtxyl.com` | 仅 DNS | 跟随 apex |
+| **CNAME** | **`api`** | **`467f060b-0990-489a-97d5-8a8b858390a6.cfargotunnel.com`** | **代理（橙云）** | **隧道 meihua 的入口，别动** |
+| MX | `gtxyl.com`（@） | `smtp.google.com`，优先级 **1** | — | **Google Workspace 收信，绝对不能丢** |
+| MX | `gtxyl.com`（@） | `enpbqcjni2toqfkhru2grvcpgsxcz5yesnnhnr3mmll3nw3lghga.mx-verification.google.com`，优先级 **15** | — | Google 的 MX 验证记录 |
+| TXT | `gtxyl.com`（@） | `google-site-verification=pvA7ZucNOBsFFq6dyWNUq-amc0FLZKy2DQE5eZXYDy4` | — | 搜索控制台验证 |
+
+Zone ID：`63890ee23a7aff9ce63696c413dab534`
+
+---
+
+## 本机这边已经配好的东西
+
+| 文件 | 作用 |
+|---|---|
+| `data\cloudflared\config.yml` | 隧道配置：`tunnel: 467f060b-...`、ingress `api.gtxyl.com → http://127.0.0.1:8080` |
+| `data\cloudflared\meihua.json` | 隧道凭据（**绝不进仓库**） |
+| `keepalive.ps1` | 常驻看护：每 30s 补后端 / 补隧道，DNS 没切时跳过公网检查 |
+| `keepalive-setup.ps1` | 开关：`-Action on/off/start/status` |
+| `固定域名启动.bat` | 一键：拉起看护 + 打印状态 |
+| `assets\config.js` | `apiBase: 'https://api.gtxyl.com'`（GitHub Pages 页面读这里） |
+
+---
+
+## 如果不想承担换 NS 的风险
+
+换 NS 后，邮件、老站、以后所有记录都归 Cloudflare 管。不想动就把上面第 1 步停在这里，
+**Cloudflare 里的配置留着也没影响**（zone 一直 pending 就是了），改用别的免费固定域名隧道。
+见 `长期地址.md` 的对比表。
