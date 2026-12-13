@@ -76,3 +76,9 @@ data/_tunnel.log
 data/_tunnel.log.err
 data/_server.out.log
 data/_server.err.log
+data/_tunnel.out.log
+data/_tunnel.err.log
+
+# 固定域名隧道：凭据和本地配置只留本机
+data/cloudflared/
+data/public-url.txt

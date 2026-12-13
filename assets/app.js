@@ -81,15 +81,23 @@
      1. URL 上的 ?api=https://xxx  —— 临时指向别的后端，不改文件
      2. 页面由裸 IP / localhost 打开（= server.js 自己发的）→ 同源 ''，
         局域网 http://192.168.x.x:8080/ 、云服务器 http://47.x.x.x:8080/ 都走这条
-     3. assets/config.js 里的 window.PLUM_CONFIG.apiBase —— 正式部署（GitHub Pages）填这里
-     4. 同源 '' —— 本地/局域网/自建服务器走这条
-     5. 双击 index.html（file://）→ 兜底指向本机 8080，免得满屏 Failed to fetch */
+     3. 页面域名正好就是配置里的后端域名（= 隧道域名直接发的页面）→ 同源 ''，
+        这样 https://meihua.example.com/ 本身就是完整入口，不必再绕 GitHub Pages
+     4. assets/config.js 里的 window.PLUM_CONFIG.apiBase —— 前端在 GitHub Pages 时填这里
+     5. 同源 '' —— 本地/局域网/自建服务器走这条
+     6. 双击 index.html（file://）→ 兜底指向本机 8080，免得满屏 Failed to fetch */
   var API_BASE = (function () {
     var q = new URLSearchParams(location.search).get('api');
     if (q) return q.replace(/\/+$/, '');
     if (servedByOwnBackend()) return '';
     var cfg = window.PLUM_CONFIG;
-    if (cfg && cfg.apiBase) return String(cfg.apiBase).replace(/\/+$/, '');
+    if (cfg && cfg.apiBase) {
+      var base = String(cfg.apiBase).replace(/\/+$/, '');
+      /* 页面地址和后端地址是同一个域名 —— 说明这份页面就是后端自己发的，
+         走同源，省掉一次跨域预检，也不会因为 CORS 配错而登不进去。 */
+      if (base === location.origin) return '';
+      return base;
+    }
     if (location.protocol === 'file:') return 'http://127.0.0.1:8080';
     return '';
   })();
