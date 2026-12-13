@@ -1,7 +1,8 @@
 ﻿# ============================================================
 # 梅花伞 · 开机自启 开关（配合 开机自启设置.bat 使用）
 #   -Action on     开启：写启动项 + 立刻拉起看护
-#   -Action off    关闭：删启动项 + 结束看护（后端和隧道保持运行）
+#   -Action off    关闭自启：删启动项 + 结束看护（后端和隧道保持运行）
+#   -Action stop   停公网：删启动项 + 结束看护 + 结束 serveo 隧道（本机 8080 继续可用）
 #   -Action start  只拉起看护（不动启动项），已在跑就不重复
 #   -Action status 查看当前状态（默认）
 # ------------------------------------------------------------
@@ -9,7 +10,7 @@
 # 子域名记在 data\_serveo\subdomain.txt（默认 meihualong）
 # 看护逻辑在 keepalive.ps1（每 30 秒补后端 / 补隧道）。
 # ============================================================
-param([ValidateSet('on', 'off', 'start', 'status')][string]$Action = 'status')
+param([ValidateSet('on', 'off', 'stop', 'start', 'status')][string]$Action = 'status')
 
 $ErrorActionPreference = 'Continue'
 $root      = 'D:\梅花伞'
@@ -165,6 +166,22 @@ switch ($Action) {
     if ($ka.Count -gt 0) {
       $ka | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
       Write-Host "  已结束常驻看护（后端和当前隧道仍在运行）。" -ForegroundColor Green
+    }
+  }
+  'stop' {
+    if (Test-Path $lnk) { Remove-Item $lnk -Force; Write-Host "  已删除开机启动项。" -ForegroundColor Green }
+    else { Write-Host "  本来就没有开机启动项。" -ForegroundColor Yellow }
+    $ka = @(KeepaliveProcs)
+    if ($ka.Count -gt 0) {
+      $ka | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+      Write-Host "  已结束常驻看护（不会再自动重连）。" -ForegroundColor Green
+    }
+    $tp = @(ServeoProcs)
+    if ($tp.Count -gt 0) {
+      $tp | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+      Write-Host "  已断开公网隧道（本机 127.0.0.1:8080 仍然可用）。" -ForegroundColor Green
+    } else {
+      Write-Host "  公网隧道本来就没在跑。" -ForegroundColor Yellow
     }
   }
   'start' {

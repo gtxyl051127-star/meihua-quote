@@ -215,6 +215,12 @@ while ($true) {
       $fail++
       $backoff = switch ($fail) { 1 { 30 } 2 { 60 } 3 { 120 } default { 180 } }
       W "隧道启动失败第 $fail 次，${backoff}s 后再试"
+      if ($fail -eq 3) {
+        # 正常断线重连一两次就能抢回来；连着 3 次抢不到，多半是名字真被占了，
+        # 或者刚断开的会话还被 serveo 锁着（它一般锁几分钟到十分钟）。
+        W "!! 子域 $sub 连续抢不到：serveo 可能还在锁着这个名字，或已被别人占用。"
+        W "!! 再等十分钟仍好不了，就双击「换固定地址.bat」换一个名字（脚本会自动改 config.js 并推送）。"
+      }
       Start-Sleep -Seconds $backoff
       continue
     }
