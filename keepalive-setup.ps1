@@ -5,7 +5,8 @@
 #   -Action start  只拉起看护（不动启动项），已在跑就不重复
 #   -Action status 查看当前状态（默认）
 # ------------------------------------------------------------
-# 隧道：Cloudflare 命名隧道 meihua -> 永久固定地址 https://api.gtxyl.com
+# 隧道：serveo 固定子域 -> 永久固定地址 https://<子域>.serveousercontent.com
+# 子域名记在 data\_serveo\subdomain.txt（默认 meihualong）
 # 看护逻辑在 keepalive.ps1（每 30 秒补后端 / 补隧道）。
 # ============================================================
 param([ValidateSet('on', 'off', 'start', 'status')][string]$Action = 'status')
@@ -20,31 +21,49 @@ $startup   = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Start
 $lnk       = Join-Path $startup '梅花伞报价系统.lnk'
 $pageUrl   = 'https://gtxyl051127-star.github.io/meihua-quote/'
 
-$cfName    = 'meihua'
-$cfConfig  = Join-Path $dataDir 'cloudflared\config.yml'
-$publicUrl = 'https://api.gtxyl.com'
+$keyDir    = Join-Path $dataDir '_serveo'
+$key       = Join-Path $keyDir 'id_ed25519'
+$subFile   = Join-Path $keyDir 'subdomain.txt'
 
-function TunnelProcs {
-  # 只认「命名隧道」：命令行 run meihua，且不是 --url 临时隧道
-  Get-CimInstance Win32_Process -Filter "Name='cloudflared.exe'" -ErrorAction SilentlyContinue |
+# 子域名：优先读 data\_serveo\subdomain.txt，没有就用 meihualong
+$sub = 'meihualong'
+if (Test-Path $subFile) {
+  $t = ([System.IO.File]::ReadAllText($subFile)).Trim()
+  if ($t -match '^[a-z0-9][a-z0-9-]*$') { $sub = $t }
+}
+$publicUrl = "https://$sub.serveousercontent.com"
+
+function ServeoProcs {
+  # 只认我们自己的 serveo 会话：命令行里同时有 serveo.net 和这个子域名
+  Get-CimInstance Win32_Process -Filter "Name='ssh.exe'" -ErrorAction SilentlyContinue |
     Where-Object {
       $_.CommandLine -and
-      ($_.CommandLine -match ('\brun\b.*' + [regex]::Escape($cfName))) -and
-      ($_.CommandLine -notmatch '--url')
+      ($_.CommandLine -match 'serveo\.net') -and
+      ($_.CommandLine -match ('-R[ =]' + [regex]::Escape($sub) + ':'))
     }
 }
 
-function QuickTunnelProcs {
-  # 临时的 --url 隧道（trycloudflare.com），只作为备用，不计入正式隧道
+function OtherServeoProcs {
+  # 别的 serveo 会话（换过子域后残留的旧连接），仅供参考
+  Get-CimInstance Win32_Process -Filter "Name='ssh.exe'" -ErrorAction SilentlyContinue |
+    Where-Object {
+      $_.CommandLine -and
+      ($_.CommandLine -match 'serveo\.net') -and
+      -not ($_.CommandLine -match ('-R[ =]' + [regex]::Escape($sub) + ':'))
+    }
+}
+
+function CloudflaredProcs {
+  # 以前用的 cloudflared 隧道（命名隧道 / 临时 --url），现在只是残留
   Get-CimInstance Win32_Process -Filter "Name='cloudflared.exe'" -ErrorAction SilentlyContinue |
-    Where-Object { $_.CommandLine -and ($_.CommandLine -match '--url') }
+    Where-Object { $_.CommandLine }
 }
 
 function KeepaliveProcs {
   # 只认「-File ...\keepalive.ps1」这种真正的看护进程；
   # 命令行里只是提到 keepalive.ps1 的（比如 grep、状态查询）不算。
   Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue |
-    Where-Object { $_.CommandLine -and $_.CommandLine -match '-File\s+\S*keepalive\.ps1' }
+    Where-Object { $_.CommandLine -and $_.CommandLine -match '-File\s+[^\s]*keepalive\.ps1' }
 }
 
 function BackendProcs {
@@ -96,16 +115,21 @@ function Show-Status {
     Write-Host "  本机后端 8080 : 未运行" -ForegroundColor Yellow
   }
 
-  $tp = @(TunnelProcs)
+  $tp = @(ServeoProcs)
   if ($tp.Count -gt 0) {
-    Write-Host "  Cloudflare 隧道: 运行中 ($cfName, pid $($tp[0].ProcessId))" -ForegroundColor Green
+    Write-Host "  serveo 隧道   : 运行中 ($sub, pid $($tp[0].ProcessId))" -ForegroundColor Green
   } else {
-    Write-Host "  Cloudflare 隧道: 未运行（看护会自动拉起）" -ForegroundColor Yellow
+    Write-Host "  serveo 隧道   : 未运行（看护会自动拉起）" -ForegroundColor Yellow
   }
 
-  $qp = @(QuickTunnelProcs)
-  if ($qp.Count -gt 0) {
-    Write-Host "  临时隧道      : 有 $($qp.Count) 个 --url 实例（备用，可停）" -ForegroundColor DarkGray
+  $op = @(OtherServeoProcs)
+  if ($op.Count -gt 0) {
+    Write-Host "  其它 serveo   : 有 $($op.Count) 个旧会话（换个了子域？可以停掉）" -ForegroundColor DarkGray
+  }
+
+  $cp = @(CloudflaredProcs)
+  if ($cp.Count -gt 0) {
+    Write-Host "  cloudflared   : 有 $($cp.Count) 个残留进程（已不用，可停）" -ForegroundColor DarkGray
   }
 
   try {
@@ -115,13 +139,13 @@ function Show-Status {
     }
   } catch {
     Write-Host "  公网接口      : 暂时不通 ($publicUrl)" -ForegroundColor Yellow
-    Write-Host "                  （域名解析还没切到 Cloudflare 时这是正常的）" -ForegroundColor DarkGray
+    Write-Host "                  （家宽断网、隧道刚重启时会这样，看护会自动重连）" -ForegroundColor DarkGray
   }
 
   Write-Host ""
   Write-Host "  页面地址      : $pageUrl"
   Write-Host "  接口地址      : $publicUrl"
-  Write-Host "  隧道配置      : $cfConfig"
+  Write-Host "  serveo 密钥   : $key"
   Write-Host "  看护日志      : $log"
   Write-Host "------------------------------------------" -ForegroundColor Cyan
   Write-Host ""

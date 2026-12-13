@@ -2,17 +2,17 @@
 # 梅花伞 · 常驻看护（开机自启用）
 # ------------------------------------------------------------
 # 每 30 秒检查一次，缺什么补什么：
-#   1) 后端 node server.js 没在跑      -> 拉起来
-#   2) cloudflared 命名隧道没在跑      -> 拉起来（隧道名 meihua）
-#   3) 隧道在、DNS 也生效、但公网打不通 -> 杀掉重连
+#   1) 后端 node server.js 没在跑        -> 拉起来
+#   2) serveo 固定子域隧道没在跑          -> 拉起来
+#   3) 隧道进程在、但公网打不通（连续 3 次）-> 杀掉重连
 #
-# 架构：Cloudflare 命名隧道（永久固定地址）
-#   https://api.gtxyl.com  ->  cloudflared -> 本机 http://127.0.0.1:8080
-#   隧道名 meihua，配置 data\cloudflared\config.yml，凭据 data\cloudflared\meihua.json
-#   前提：gtxyl.com 的 NS 已指向 Cloudflare（colette / sage.ns.cloudflare.com）
+# 架构：serveo 固定子域（永久固定地址，0 元）
+#   https://meihualong.serveousercontent.com
+#     -> ssh -R meihualong:80:127.0.0.1:8080 serveo.net
+#     -> 本机 http://127.0.0.1:8080（node server.js）
 #
-# 注意：DNS 还没切换时，公网地址打不通是正常的，这里会自动跳过公网检查，
-#       只记一条提示，不会反复重启隧道。
+#   子域名记在 data\_serveo\subdomain.txt，密钥 data\_serveo\id_ed25519
+#   换子域：双击「长期地址配置.bat」，选 A 时输入新名字
 #
 # 日志：D:\梅花伞\data\_keepalive.log（超过 1MB 自动截断）
 # 停止：双击「开机自启设置.bat」选 2，或在任务管理器结束 powershell.exe
@@ -24,17 +24,24 @@ $dataDir = Join-Path $root 'data'
 $log     = Join-Path $dataDir '_keepalive.log'
 $nodeExe = 'D:\node.exe'
 
-$cfExe    = Join-Path $dataDir 'cloudflared.exe'
-$cfConfig = Join-Path $dataDir 'cloudflared\config.yml'
-$cfName   = 'meihua'
-$cfLog    = Join-Path $dataDir 'cf_tunnel.log'
-$cfOut    = Join-Path $dataDir '_ka_cf.out'
-$cfErr    = Join-Path $dataDir '_ka_cf.err'
+$keyDir   = Join-Path $dataDir '_serveo'
+$key      = Join-Path $keyDir 'id_ed25519'
+$known    = Join-Path $dataDir '_serveo_known_hosts'
+$subFile  = Join-Path $keyDir 'subdomain.txt'
+$urlFile  = Join-Path $dataDir 'public-url.txt'
+$cfgJs    = Join-Path $root 'assets\config.js'
+$svOut    = Join-Path $dataDir '_ka_sv.out'
+$svErr    = Join-Path $dataDir '_ka_sv.err'
 $beOut    = Join-Path $dataDir '_ka_be.out'
 $beErr    = Join-Path $dataDir '_ka_be.err'
 
-$publicHost = 'api.gtxyl.com'
-$publicUrl  = "https://$publicHost"
+# 子域名：优先读 data\_serveo\subdomain.txt，没有就用 meihualong
+$sub = 'meihualong'
+if (Test-Path $subFile) {
+  $t = ([System.IO.File]::ReadAllText($subFile)).Trim()
+  if ($t -match '^[a-z0-9][a-z0-9-]*$') { $sub = $t }
+}
+$publicUrl = "https://$sub.serveousercontent.com"
 
 function W($m) {
   Add-Content -Path $log -Value ("$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')  $m") -Encoding utf8 -ErrorAction SilentlyContinue
@@ -52,13 +59,14 @@ function BackendProc {
     Where-Object { $_.CommandLine -and $_.CommandLine -match 'server\.js' }
 }
 
-# 只认「命名隧道」进程：命令行里有 run meihua，且不是 --url 的临时隧道
-function TunnelProc {
-  Get-CimInstance Win32_Process -Filter "Name='cloudflared.exe'" -ErrorAction SilentlyContinue |
+# 只认我们自己的 serveo 会话：命令行里同时有 serveo.net 和这个子域名。
+# 注意不能只看 ssh.exe —— 用户自己开的其它 ssh 会话不该被误杀。
+function ServeoProc {
+  Get-CimInstance Win32_Process -Filter "Name='ssh.exe'" -ErrorAction SilentlyContinue |
     Where-Object {
       $_.CommandLine -and
-      ($_.CommandLine -match ('\brun\b.*' + [regex]::Escape($cfName))) -and
-      ($_.CommandLine -notmatch '--url')
+      ($_.CommandLine -match 'serveo\.net') -and
+      ($_.CommandLine -match ('-R[ =]' + [regex]::Escape($sub) + ':'))
     }
 }
 
@@ -80,71 +88,74 @@ function Start-Backend {
   return $false
 }
 
-function Start-Tunnel {
-  if (-not (Test-Path $cfExe))    { W "ERROR 找不到 $cfExe"; return $false }
-  if (-not (Test-Path $cfConfig)) { W "ERROR 找不到 $cfConfig"; return $false }
-
-  Remove-Item $cfOut, $cfErr -Force -ErrorAction SilentlyContinue
-  $before = 0
-  if (Test-Path $cfLog) { $before = (Get-Item $cfLog).Length }
-
-  W "隧道没在跑 -> 启动 cloudflared 命名隧道 $cfName"
-  try {
-    $p = Start-Process -FilePath $cfExe `
-          -ArgumentList @('tunnel', '--config', $cfConfig, 'run', $cfName) `
-          -WindowStyle Hidden -RedirectStandardOutput $cfOut -RedirectStandardError $cfErr -PassThru
-  } catch {
-    W "cloudflared 启动失败: $($_.Exception.Message)"
+function Start-ServeoTunnel {
+  if (-not (Test-Path $key)) {
+    W "ERROR 找不到 serveo 密钥 $key —— 请先双击「长期地址配置.bat」走一遍配置"
     return $false
   }
 
-  # 等隧道注册成功（最多 25 秒）
+  Remove-Item $svOut, $svErr -Force -ErrorAction SilentlyContinue
+
+  $sshArgs = @(
+    '-T',
+    '-o', 'StrictHostKeyChecking=accept-new',
+    '-o', ('UserKnownHostsFile=' + $known),
+    '-o', 'ServerAliveInterval=30',
+    '-o', 'ServerAliveCountMax=3',
+    '-o', 'ExitOnForwardFailure=yes',
+    '-o', 'ConnectTimeout=25',
+    '-o', 'IdentitiesOnly=yes',
+    '-i', $key,
+    '-R', ("{0}:80:127.0.0.1:8080" -f $sub),
+    'serveo.net'
+  )
+
+  W "隧道没在跑 -> 启动 serveo 固定子域 $sub"
+  try {
+    $p = Start-Process -FilePath 'ssh' -ArgumentList $sshArgs -WorkingDirectory $root `
+          -WindowStyle Hidden -RedirectStandardOutput $svOut -RedirectStandardError $svErr -PassThru
+  } catch {
+    W "ssh 启动失败: $($_.Exception.Message)"
+    return $false
+  }
+
+  # 等 serveo 回报转发地址（最多 25 秒）
   for ($i = 0; $i -lt 25; $i++) {
     Start-Sleep -Seconds 1
-    $hit = $false
-    foreach ($f in @($cfOut, $cfErr)) {
-      if (Test-Path $f) {
-        $c = Get-Content $f -Raw -ErrorAction SilentlyContinue
-        if ($c -and ($c -match 'Registered tunnel connection|Connection registered')) { $hit = $true }
-      }
+    $txt = ''
+    foreach ($f in @($svOut, $svErr)) {
+      if (Test-Path $f) { $txt += (Get-Content $f -Raw -ErrorAction SilentlyContinue) }
     }
-    if (-not $hit -and (Test-Path $cfLog)) {
-      try {
-        $fs = [System.IO.File]::Open($cfLog, 'Open', 'Read', 'ReadWrite')
-        if ($fs.Length -gt $before) {
-          $fs.Position = $before
-          $sr = New-Object System.IO.StreamReader($fs)
-          $c = $sr.ReadToEnd(); $sr.Close(); $fs.Close()
-          if ($c -match 'Registered tunnel connection|Connection registered') { $hit = $true }
-        } else { $fs.Close() }
-      } catch { }
-    }
-    if ($hit) {
-      W "隧道已注册 (cloudflared pid=$($p.Id))  $publicUrl -> 127.0.0.1:8080"
+    if ($txt -match ('https://' + [regex]::Escape($sub) + '\.serveousercontent\.com')) {
+      W "隧道已就绪 (ssh pid=$($p.Id))  $publicUrl -> 127.0.0.1:8080"
       return $true
     }
     if ($p.HasExited) { break }
   }
 
   $e = ''
-  foreach ($f in @($cfErr, $cfOut)) {
+  foreach ($f in @($svErr, $svOut)) {
     if (Test-Path $f) { $e += (Get-Content $f -Raw -ErrorAction SilentlyContinue) }
   }
   $e = (($e) -replace '\s+', ' ').Trim()
   if ($e.Length -gt 240) { $e = $e.Substring(0, 240) }
+
+  if ($e -match 'remote port forwarding failed') {
+    W "子域 $sub 这次没抢到（上次隧道刚断，serveo 还占着名字）: $e"
+    if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
+    return $false
+  }
+  if ($e -match 'To request a particular subdomain') {
+    W "serveo 不认这把密钥（注册没做）-> 打开 data\_serveo\register-url.txt 里的链接注册: $e"
+    if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
+    return $false
+  }
   if (-not $p.HasExited) {
-    W "cloudflared 起来了但没等到注册成功，先留着观察。输出: $e"
+    W "ssh 起来了但没等到转发地址，先留着观察。输出: $e"
     return $true
   }
-  W "cloudflared 退出（pid=$($p.Id)）: $e"
+  W "ssh 退出（pid=$($p.Id)）: $e"
   return $false
-}
-
-function DnsReady {
-  try {
-    $a = Resolve-DnsName $publicHost -Type A -ErrorAction Stop
-    return (@($a | Where-Object { $_.Type -in 'A', 'CNAME' }).Count -gt 0)
-  } catch { return $false }
 }
 
 function PublicOk {
@@ -154,12 +165,32 @@ function PublicOk {
   } catch { return $false }
 }
 
+# 前端 apiBase 和正式地址不一致，页面就会连不上后端 —— 记一次，别每轮刷屏
+function CheckFrontend {
+  if (-not (Test-Path $cfgJs)) { return }
+  $m = Select-String -Path $cfgJs -Pattern "apiBase:\s*'([^']*)'"
+  if (-not $m) { return }
+  $now = $m.Matches.Groups[1].Value.TrimEnd('/')
+  if ($now -and $now -ne $publicUrl) {
+    W "注意：assets/config.js 的 apiBase 是 $now，和正式地址 $publicUrl 不一致（页面会连不上后端）"
+  }
+}
+
+function WritePublicUrl {
+  try {
+    [System.IO.File]::WriteAllText($urlFile, "$publicUrl`n", [System.Text.UTF8Encoding]::new($false))
+  } catch { }
+}
+
 # ------------------------------------------------------------
-$fail       = 0
-$pubMiss    = 0
-$cycle      = 0
-$dnsWarned  = $false
-W "================ keepalive 启动  pid=$PID  隧道=$cfName  地址=$publicUrl ================"
+$fail      = 0
+$pubMiss   = 0
+$cycle     = 0
+$needStart = 0
+
+WritePublicUrl
+CheckFrontend
+W "================ keepalive 启动  pid=$PID  子域=$sub  地址=$publicUrl ================"
 
 while ($true) {
   $cycle++
@@ -169,9 +200,15 @@ while ($true) {
   if (-not (BackendProc)) { Start-Backend | Out-Null }
 
   # ---------- 2) 隧道 ----------
-  $tun = @(TunnelProc)
+  $tun = @(ServeoProc)
   if ($tun.Count -eq 0) {
-    if (Start-Tunnel) {
+    if ($needStart -gt 0) {
+      # 刚杀掉的会话，serveo 还占着子域名，等够再抢
+      W "等 ${needStart}s 再重连（让 serveo 释放子域 $sub）"
+      Start-Sleep -Seconds $needStart
+      $needStart = 0
+    }
+    if (Start-ServeoTunnel) {
       $fail = 0
       $pubMiss = 0
     } else {
@@ -185,34 +222,25 @@ while ($true) {
     # 重复实例只留一个（保留最早的，其余杀掉）
     $extra = $tun | Sort-Object CreationDate | Select-Object -Skip 1
     $extra | ForEach-Object {
-      W "发现重复的 cloudflared 实例 pid=$($_.ProcessId) -> 结束"
+      W "发现重复的 serveo 会话 pid=$($_.ProcessId) -> 结束"
       Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue
     }
   }
 
   # ---------- 3) 公网可达性（每 3 轮 ≈ 90 秒一次）----------
   if (($cycle % 3) -eq 0) {
-    if (-not (DnsReady)) {
-      if (-not $dnsWarned) {
-        W "DNS 还没切到 Cloudflare（$publicHost 无解析记录）-> 暂时跳过公网检查。请到 Bluehost 把 NS 改成 colette.ns.cloudflare.com / sage.ns.cloudflare.com"
-        $dnsWarned = $true
-      }
+    if (PublicOk) {
+      if ($pubMiss -gt 0) { W "公网已恢复" }
       $pubMiss = 0
     } else {
-      if ($dnsWarned) { W "DNS 已生效（$publicHost 有解析记录）"; $dnsWarned = $false }
-      if (PublicOk) {
-        if ($pubMiss -gt 0) { W "公网已恢复" }
+      $pubMiss++
+      W "公网健康检查失败（连续 $pubMiss 次）"
+      if ($pubMiss -ge 3) {
+        W "隧道假活 -> 杀掉重连"
+        $tun | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
         $pubMiss = 0
-      } else {
-        $pubMiss++
-        W "公网健康检查失败（连续 $pubMiss 次）"
-        if ($pubMiss -ge 3) {
-          W "隧道假活 -> 杀掉重连"
-          $tun | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
-          $pubMiss = 0
-          Start-Sleep -Seconds 5
-          continue
-        }
+        $needStart = 60
+        continue
       }
     }
   }
