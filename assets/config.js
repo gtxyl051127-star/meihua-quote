@@ -16,5 +16,5 @@ window.PLUM_CONFIG = {
   //
   // 如果页面是由后端自己发出来的（serveo 隧道域名、局域网 IP、本机 8080），
   // app.js 会直接走同源，根本不看这一行，所以这里填什么都不影响那些入口。
-  apiBase: 'https://terrain-outsourcing-nobody-dec.trycloudflare.com'
+  apiBase: 'https://meihualong.serveousercontent.com'
 };
