@@ -29,17 +29,36 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      # bundle 是构建产物，理论上提交时就该是最新的；这里再无条件重建一次，
+      # 保证它一定与 assets/ 下的源文件一致 —— 免得有人改了 app.js 忘了合并，
+      # 线上把旧代码发给客户。
+      - name: 重新合并前端脚本
+        run: node data/build_bundle.cjs
+
       - name: 组装站点目录
         run: |
           mkdir -p _site/assets
           cp index.html _site/index.html
-          cp assets/config.js _site/assets/
-          cp assets/i18n.dict.js _site/assets/
-          cp assets/i18n.js _site/assets/
-          cp assets/pricing.js _site/assets/
-          cp assets/app.js _site/assets/
-          cp assets/styles.css _site/assets/
+          # 整个 assets/ 一起拷 —— 以前是逐个列文件，加了 bundle.js 之后
+          # 忘了同步这一行，线上就一直是 404，页面反而比以前更慢/打不开。
+          # 用通配符，以后再加资源文件不会再漏。
+          cp assets/* _site/assets/
           touch _site/.nojekyll
+
+      - name: 校验关键资源都在
+        run: |
+          for f in index.html assets/styles.css assets/bundle.js; do
+            if [ ! -f "_site/$f" ]; then
+              echo "::error::缺少 $f，页面会在线上白屏"
+              exit 1
+            fi
+          done
+          echo "站点文件："
+          ls -la _site _site/assets
 
       - name: 检查配置的后端地址
         run: |
