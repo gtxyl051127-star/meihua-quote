@@ -33,6 +33,12 @@ jobs:
         with:
           node-version: '22'
 
+      # 说明：上传/部署这两个 action 必须成对升级。
+      # 2026-12-14 那次「9119c92 部署失败」的原因是 deploy-pages@v4 找不到
+      # upload-pages-artifact@v3 传上去的 github-pages 产物（产物明明存在，
+      # 报错却是 No artifacts named "github-pages"），v3 的上传格式已不再被识别。
+      # 统一升到 upload-pages-artifact@v5 + deploy-pages@v5 + configure-pages@v6。
+
       # bundle 是构建产物，理论上提交时就该是最新的；这里再无条件重建一次，
       # 保证它一定与 assets/ 下的源文件一致 —— 免得有人改了 app.js 忘了合并，
       # 线上把旧代码发给客户。
@@ -66,9 +72,9 @@ jobs:
             echo "::warning::assets/config.js 里 apiBase 还是空的。线上页面会去请求自己的 /api，登录会失败。请在 config.js 填后端地址后重新提交。"
           fi
 
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: _site
       - id: deploy
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
