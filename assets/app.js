@@ -1455,47 +1455,47 @@
 
   /* 特写画框里的伞带：布带 + 不同扣件 */
   function strapZoomArt(sid) {
-    var band = '<path d="M40 74 h120 v34 h-120 z" fill="#5a6f5c"/>' +
-      '<path d="M40 74 h120 v6 h-120 z" fill="#000" opacity=".18"/>' +
-      '<path d="M40 104 h120 v4 h-120 z" fill="#000" opacity=".12"/>' +
-      '<path d="M56 74 v34 M144 74 v34" stroke="#fff" stroke-opacity=".18" stroke-dasharray="3 3"/>';
-    var hook = '<circle cx="100" cy="91" r="13" fill="none" stroke="#c9c4b8" stroke-width="5"/>';
+    var band = '<path d="M26 62 h148 v52 h-148 z" fill="#5a6f5c"/>' +
+      '<path d="M26 62 h148 v8 h-148 z" fill="#000" opacity=".18"/>' +
+      '<path d="M26 106 h148 v8 h-148 z" fill="#000" opacity=".12"/>' +
+      '<path d="M48 62 v52 M152 62 v52" stroke="#fff" stroke-opacity=".18" stroke-dasharray="3 3"/>';
+    var hook = '<circle cx="100" cy="88" r="18" fill="none" stroke="#c9c4b8" stroke-width="6"/>';
     if (sid === 'velcro') {
       return band +
-        '<rect x="66" y="70" width="34" height="42" rx="4" fill="#4a5c4c"/>' +
-        '<path d="M66 78 h34 M66 86 h34 M66 94 h34 M66 102 h34" stroke="#fff" stroke-opacity=".28" stroke-width="1.4"/>' +
-        '<rect x="100" y="70" width="34" height="42" rx="4" fill="#6d8070"/>' +
-        '<path d="M100 78 h34 M100 86 h34 M100 94 h34 M100 102 h34" stroke="#fff" stroke-opacity=".45" stroke-width="1.4"/>';
+        '<rect x="56" y="58" width="46" height="60" rx="5" fill="#4a5c4c"/>' +
+        '<path d="M56 70 h46 M56 82 h46 M56 94 h46 M56 106 h46" stroke="#fff" stroke-opacity=".28" stroke-width="1.6"/>' +
+        '<rect x="98" y="58" width="46" height="60" rx="5" fill="#6d8070"/>' +
+        '<path d="M98 70 h46 M98 82 h46 M98 94 h46 M98 106 h46" stroke="#fff" stroke-opacity=".45" stroke-width="1.6"/>';
     }
     if (sid === 'snap') {
       return band +
-        '<circle cx="100" cy="91" r="15" fill="#b9b2a4"/>' +
-        '<circle cx="100" cy="91" r="15" fill="none" stroke="#8d8677"/>' +
-        '<circle cx="100" cy="91" r="8" fill="#d8d2c6"/>' +
-        '<circle cx="100" cy="91" r="8" fill="none" stroke="#8d8677" stroke-width="1.2"/>' +
-        '<path d="M97 88 l6 6 M103 88 l-6 6" stroke="#8d8677" stroke-width="1.4"/>';
+        '<circle cx="100" cy="88" r="22" fill="#b9b2a4"/>' +
+        '<circle cx="100" cy="88" r="22" fill="none" stroke="#8d8677"/>' +
+        '<circle cx="100" cy="88" r="12" fill="#d8d2c6"/>' +
+        '<circle cx="100" cy="88" r="12" fill="none" stroke="#8d8677" stroke-width="1.3"/>' +
+        '<path d="M95 83 l10 10 M105 83 l-10 10" stroke="#8d8677" stroke-width="1.6"/>';
     }
     if (sid === 'elastic') {
       return band +
-        '<path d="M74 66 q26 10 52 0 v10 q-26 10 -52 0 z" fill="#6d8070"/>' +
-        '<path d="M74 66 q26 10 52 0" fill="none" stroke="#3f4f41" stroke-width="1.6"/>' +
-        '<rect x="88" y="62" width="24" height="16" rx="4" fill="#3f4f41"/>';
+        '<path d="M60 52 q40 16 80 0 v16 q-40 16 -80 0 z" fill="#6d8070"/>' +
+        '<path d="M60 52 q40 16 80 0" fill="none" stroke="#3f4f41" stroke-width="1.8"/>' +
+        '<rect x="84" y="46" width="32" height="24" rx="5" fill="#3f4f41"/>';
     }
     if (sid === 'magnet') {
       return band +
-        '<rect x="76" y="76" width="20" height="30" rx="3" fill="#c9a24a"/>' +
-        '<rect x="104" y="76" width="20" height="30" rx="3" fill="#c9a24a"/>' +
-        '<rect x="76" y="76" width="20" height="7" rx="3" fill="#e6cf94"/>' +
-        '<rect x="104" y="76" width="20" height="7" rx="3" fill="#e6cf94"/>' +
-        '<path d="M96 84 q4 7 0 14" fill="none" stroke="#a52a25" stroke-opacity=".55" stroke-width="1.6" stroke-dasharray="3 3"/>';
+        '<rect x="66" y="66" width="30" height="46" rx="4" fill="#c9a24a"/>' +
+        '<rect x="104" y="66" width="30" height="46" rx="4" fill="#c9a24a"/>' +
+        '<rect x="66" y="66" width="30" height="10" rx="4" fill="#e6cf94"/>' +
+        '<rect x="104" y="66" width="30" height="10" rx="4" fill="#e6cf94"/>' +
+        '<path d="M96 78 q6 10 0 22" fill="none" stroke="#a52a25" stroke-opacity=".6" stroke-width="1.8" stroke-dasharray="3 3"/>';
     }
     if (sid === 'leather') {
       return band +
-        '<path d="M70 70 h60 q8 0 8 8 v18 q0 8 -8 8 h-60 q-8 0 -8 -8 v-18 q0 -8 8 -8 z" fill="#8a5f3a"/>' +
-        '<path d="M70 70 h60 q8 0 8 8 v4 h-76 v-4 q0 -8 8 -8 z" fill="#a3744c"/>' +
-        '<circle cx="86" cy="94" r="3" fill="#f2ead9"/>' +
-        '<circle cx="114" cy="94" r="3" fill="#f2ead9"/>' +
-        '<path d="M92 94 h16" stroke="#f2ead9" stroke-width="1.6"/>';
+        '<path d="M56 58 h88 q10 0 10 10 v26 q0 10 -10 10 h-88 q-10 0 -10 -10 v-26 q0 -10 10 -10 z" fill="#8a5f3a"/>' +
+        '<path d="M56 58 h88 q10 0 10 10 v6 h-108 v-6 q0 -10 10 -10 z" fill="#a3744c"/>' +
+        '<circle cx="80" cy="92" r="4.2" fill="#f2ead9"/>' +
+        '<circle cx="120" cy="92" r="4.2" fill="#f2ead9"/>' +
+        '<path d="M88 92 h24" stroke="#f2ead9" stroke-width="2"/>';
     }
     return band + hook;
   }

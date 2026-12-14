@@ -1,5 +1,5 @@
 /* 自动生成，勿手改 —— 源文件 assets/config.js + i18n.dict.js + i18n.js + pricing.js + app.js */
-/* 指纹 03664d3ccb · 重新生成：node data/build_bundle.cjs（server.js 启动时也会自动补） */
+/* 指纹 92f960488f · 重新生成：node data/build_bundle.cjs（server.js 启动时也会自动补） */
 /* ==== config.js ==== */
 /* ==========================================================================
  * 后端地址配置（部署到 GitHub Pages / 任何静态托管时必须改这里）
@@ -3291,6 +3291,89 @@ window.PLUM_CONFIG = {
     return s + '</svg>';
   }
 
+  /* 特写画框里的伞带：布带 + 不同扣件 */
+  function strapZoomArt(sid) {
+    var band = '<path d="M26 62 h148 v52 h-148 z" fill="#5a6f5c"/>' +
+      '<path d="M26 62 h148 v8 h-148 z" fill="#000" opacity=".18"/>' +
+      '<path d="M26 106 h148 v8 h-148 z" fill="#000" opacity=".12"/>' +
+      '<path d="M48 62 v52 M152 62 v52" stroke="#fff" stroke-opacity=".18" stroke-dasharray="3 3"/>';
+    var hook = '<circle cx="100" cy="88" r="18" fill="none" stroke="#c9c4b8" stroke-width="6"/>';
+    if (sid === 'velcro') {
+      return band +
+        '<rect x="56" y="58" width="46" height="60" rx="5" fill="#4a5c4c"/>' +
+        '<path d="M56 70 h46 M56 82 h46 M56 94 h46 M56 106 h46" stroke="#fff" stroke-opacity=".28" stroke-width="1.6"/>' +
+        '<rect x="98" y="58" width="46" height="60" rx="5" fill="#6d8070"/>' +
+        '<path d="M98 70 h46 M98 82 h46 M98 94 h46 M98 106 h46" stroke="#fff" stroke-opacity=".45" stroke-width="1.6"/>';
+    }
+    if (sid === 'snap') {
+      return band +
+        '<circle cx="100" cy="88" r="22" fill="#b9b2a4"/>' +
+        '<circle cx="100" cy="88" r="22" fill="none" stroke="#8d8677"/>' +
+        '<circle cx="100" cy="88" r="12" fill="#d8d2c6"/>' +
+        '<circle cx="100" cy="88" r="12" fill="none" stroke="#8d8677" stroke-width="1.3"/>' +
+        '<path d="M95 83 l10 10 M105 83 l-10 10" stroke="#8d8677" stroke-width="1.6"/>';
+    }
+    if (sid === 'elastic') {
+      return band +
+        '<path d="M60 52 q40 16 80 0 v16 q-40 16 -80 0 z" fill="#6d8070"/>' +
+        '<path d="M60 52 q40 16 80 0" fill="none" stroke="#3f4f41" stroke-width="1.8"/>' +
+        '<rect x="84" y="46" width="32" height="24" rx="5" fill="#3f4f41"/>';
+    }
+    if (sid === 'magnet') {
+      return band +
+        '<rect x="66" y="66" width="30" height="46" rx="4" fill="#c9a24a"/>' +
+        '<rect x="104" y="66" width="30" height="46" rx="4" fill="#c9a24a"/>' +
+        '<rect x="66" y="66" width="30" height="10" rx="4" fill="#e6cf94"/>' +
+        '<rect x="104" y="66" width="30" height="10" rx="4" fill="#e6cf94"/>' +
+        '<path d="M96 78 q6 10 0 22" fill="none" stroke="#a52a25" stroke-opacity=".6" stroke-width="1.8" stroke-dasharray="3 3"/>';
+    }
+    if (sid === 'leather') {
+      return band +
+        '<path d="M56 58 h88 q10 0 10 10 v26 q0 10 -10 10 h-88 q-10 0 -10 -10 v-26 q0 -10 10 -10 z" fill="#8a5f3a"/>' +
+        '<path d="M56 58 h88 q10 0 10 10 v6 h-108 v-6 q0 -10 10 -10 z" fill="#a3744c"/>' +
+        '<circle cx="80" cy="92" r="4.2" fill="#f2ead9"/>' +
+        '<circle cx="120" cy="92" r="4.2" fill="#f2ead9"/>' +
+        '<path d="M88 92 h24" stroke="#f2ead9" stroke-width="2"/>';
+    }
+    return band + hook;
+  }
+
+  /* 特写画框里的标签：不同工艺的标样 */
+  function labelZoomArt(lid) {
+    var cloth = '<rect x="44" y="46" width="112" height="78" rx="6" fill="#3f4a3f"/>' +
+      '<path d="M44 60 h112 M44 74 h112 M44 88 h112 M44 102 h112" stroke="#fff" stroke-opacity=".1"/>' +
+      '<path d="M64 46 v78 M88 46 v78 M112 46 v78 M136 46 v78" stroke="#fff" stroke-opacity=".1"/>';
+    if (lid === 'none') {
+      return cloth +
+        '<circle cx="100" cy="85" r="26" fill="none" stroke="#f2ead9" stroke-opacity=".5" stroke-width="1.6" stroke-dasharray="4 5"/>' +
+        '<path d="M84 85 h32" stroke="#f2ead9" stroke-opacity=".5" stroke-width="1.6"/>';
+    }
+    if (lid === 'woven') {
+      return cloth +
+        '<rect x="62" y="66" width="76" height="38" rx="3" fill="#f2ead9"/>' +
+        '<rect x="62" y="66" width="76" height="38" rx="3" fill="none" stroke="#c9bda0"/>' +
+        '<path d="M70 78 h60 M70 86 h52 M70 94 h44" stroke="#5a4a34" stroke-width="2.6" stroke-linecap="round"/>';
+    }
+    if (lid === 'printed') {
+      return cloth +
+        '<rect x="62" y="66" width="76" height="38" rx="3" fill="#fbfaf7"/>' +
+        '<rect x="62" y="66" width="76" height="38" rx="3" fill="none" stroke="#d8d2c6"/>' +
+        '<path d="M70 78 h58 M70 86 h46 M70 94 h38" stroke="#2f3339" stroke-width="1.8" stroke-linecap="round" stroke-opacity=".8"/>';
+    }
+    if (lid === 'heat') {
+      return cloth +
+        '<rect x="62" y="66" width="76" height="38" rx="3" fill="#2f3339"/>' +
+        '<path d="M70 78 h60 M70 86 h50 M70 94 h40" stroke="#c9a24a" stroke-width="2.6" stroke-linecap="round"/>';
+    }
+    if (lid === 'leather') {
+      return cloth +
+        '<path d="M64 68 h72 q6 0 6 6 v22 q0 6 -6 6 h-72 q-6 0 -6 -6 v-22 q0 -6 6 -6 z" fill="#8a5f3a"/>' +
+        '<path d="M64 68 h72 q6 0 6 6 v3 h-84 v-3 q0 -6 6 -6 z" fill="#a3744c"/>' +
+        '<path d="M70 88 h60" stroke="#f2ead9" stroke-width="2" stroke-linecap="round" stroke-opacity=".8"/>';
+    }
+    return cloth;
+  }
+
   /* 特写画框里的包装：按包装类型画不同容器 */
   function packZoomArt(pid) {
     var box = '<rect x="46" y="52" width="108" height="76" rx="6" fill="#e8e2d8" stroke="#c9c4b8"/>' +
@@ -3350,7 +3433,7 @@ window.PLUM_CONFIG = {
     var s = '<svg viewBox="0 0 200 170" class="art-zoom" role="img">';
     var body = '';
 
-    if (partKey === 'fabric' || partKey === 'label' || partKey === 'strap') {
+    if (partKey === 'fabric') {
       var tid = uid + 't';
       body = '<defs><pattern id="' + tid + '" width="7" height="7" patternUnits="userSpaceOnUse">' +
         '<path d="M0 0H7M0 3.5H7" stroke="#fff" stroke-opacity=".24" stroke-width=".9"/>' +
@@ -3361,6 +3444,10 @@ window.PLUM_CONFIG = {
         '<path d="M16 104 Q100 88 184 104" fill="none" stroke="#000" stroke-opacity=".08" stroke-width="1.2"/>' +
         '<rect x="24" y="22" width="152" height="126" rx="6" fill="none" stroke="#fff" ' +
         'stroke-opacity=".35" stroke-dasharray="3 4"/>';
+    } else if (partKey === 'strap') {
+      body = strapZoomArt(it.id);
+    } else if (partKey === 'label') {
+      body = labelZoomArt(it.id);
     } else if (partKey === 'print') {
       var base = pickOne(C.FABRICS, state.fabric);
       var pid = uid + 'p';
