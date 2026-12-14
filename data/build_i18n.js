@@ -413,6 +413,25 @@ const MANUAL = {
   '管理员视角 · 全部订单可修改': 'Administrator view · all orders are editable',
   '所有客户与业务员的报价单都在这里，按下单日期归档。点开任意一张可以修改客户信息与配置，改完单据会自动刷新，每次改动都留痕。':
     'Every customer and sales-rep quotation is here, archived by order date. Open any of them to change the customer details and configuration — the document refreshes as soon as you save, and every change is recorded.',
+
+  /* 材质详情弹层（m00001） */
+  '查看详情': 'View details',
+  '材质详情': 'Material details',
+  '选用此项': 'Select this option',
+  '当前配置下不可选': 'Not available with the current configuration',
+  '当前已选用此项': 'Currently selected',
+  '当前配置下不可选：': 'Not available with the current configuration: ',
+  '规格': 'Specs',
+  '基价': 'Base price',
+  '可选开收方式': 'Opening options',
+  '适用印刷工艺': 'Printing methods',
+  '元 / 色': 'per color',
+  '材质需开模': 'Requires a new mold',
+  /* 详情页示意图（m00773） */
+  '整体效果': 'Overall look',
+  '局部特写': 'Close-up',
+  '按当前配置渲染': 'rendered from the current configuration',
+  '示意图': 'Illustration',
 };
 
 for (const k of Object.keys(MANUAL)) put(k, MANUAL[k], 'manual');

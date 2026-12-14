@@ -78,6 +78,10 @@
   /* 改单模式：从报价单点「修改这张单」进来，结账面板变成编辑面板。
      保存前把改动项列出来给人确认，保存后立刻用返回的 quote 刷新页面。 */
   var editing = null;            // 正在修改的那条记录（null = 正常下单）
+  var editBackup = null;         // 进入改单前的页面配置，取消时还原
+  var editBase = null;           // 这张原单的配置基线：对比、计数、还原都以它为准
+  var editReturnView = 'config'; // 取消改单后回到哪个页面（台账 / 全部订单 / 我的报价单）
+  var editNavPanel = '';         // 分区导航当前高亮的那一节
   var sheetRevs = [];            // 当前展示的报价单的修改记录
   var revOpen = false;           // 修改记录是否展开
 
@@ -283,7 +287,7 @@
   var PARTS = [
     {
       key: 'type', host: 'g-type', hint: 'h-type', build: function (it) {
-        var b = el('button', 'opt type-card');
+        var b = el('div', 'opt type-card');
         b.type = 'button';
         b.dataset.id = it.id;
         b.innerHTML =
@@ -300,7 +304,7 @@
     },
     {
       key: 'fabric', host: 'g-fabric', hint: 'h-fabric', build: function (it) {
-        var b = el('button', 'opt fabric-card');
+        var b = el('div', 'opt fabric-card');
         b.type = 'button';
         b.dataset.id = it.id;
         b.innerHTML =
@@ -316,7 +320,7 @@
     },
     {
       key: 'print', host: 'g-print', hint: 'h-print', build: function (it) {
-        var b = el('button', 'opt');
+        var b = el('div', 'opt');
         b.type = 'button';
         b.dataset.id = it.id;
         b.innerHTML = '<span class="opt-name">' + it.name + '</span><span class="opt-sub">' + it.note + '</span>' +
@@ -332,7 +336,7 @@
     },
     {
       key: 'ribs', host: 'g-ribs', hint: 'h-ribs', build: function (it) {
-        var b = el('button', 'opt');
+        var b = el('div', 'opt');
         b.type = 'button';
         b.dataset.id = it.id;
         b.innerHTML = '<span class="opt-name">' + it.name + '</span><span class="opt-sub">' + it.spec + '</span>' + priceTag(it.d);
@@ -347,7 +351,7 @@
     },
     {
       key: 'shaft', host: 'g-shaft', hint: 'h-shaft', build: function (it) {
-        var b = el('button', 'opt');
+        var b = el('div', 'opt');
         b.type = 'button';
         b.dataset.id = it.id;
         b.innerHTML = '<span class="opt-name">' + it.name + '</span><span class="opt-sub">' + it.spec + '</span>' + priceTag(it.d);
@@ -361,7 +365,7 @@
     },
     {
       key: 'handle', host: 'g-handle', hint: 'h-handle', build: function (it) {
-        var b = el('button', 'opt');
+        var b = el('div', 'opt');
         b.type = 'button';
         b.dataset.id = it.id;
         b.innerHTML = '<span class="opt-name">' + it.name + '</span><span class="opt-sub">' + it.note + '</span>' + priceTag(it.d);
@@ -377,7 +381,7 @@
     },
     {
       key: 'tip', host: 'g-tip', hint: 'h-tip', build: function (it) {
-        var b = el('button', 'opt fabric-card');
+        var b = el('div', 'opt fabric-card');
         b.type = 'button';
         b.dataset.id = it.id;
         b.innerHTML =
@@ -395,7 +399,7 @@
     },
     {
       key: 'opening', host: 'g-opening', hint: 'h-opening', build: function (it) {
-        var b = el('button', 'opt');
+        var b = el('div', 'opt');
         b.type = 'button';
         b.dataset.id = it.id;
         b.innerHTML = '<span class="opt-name">' + it.name + '</span><span class="opt-sub">' + it.note + '</span>' + priceTag(it.d);
@@ -433,6 +437,33 @@
   /* ===================================================================== */
   /* 渲染选项                                                              */
   /* ===================================================================== */
+  function addDetailButton(b, part, it) {
+    b.classList.add('has-detail');
+    if (b.tagName !== 'BUTTON') {
+      b.setAttribute('role', 'button');
+      b.setAttribute('tabindex', '0');
+    }
+    /* 宿主是 <button> 时不能嵌套 <button>，改用 span 承担点击与键盘 */
+    var tag = b.tagName === 'BUTTON' ? 'span' : 'button';
+    var info = el(tag, 'opt-info', 'i');
+    if (tag === 'button') {
+      info.type = 'button';
+    } else {
+      info.setAttribute('role', 'button');
+      info.setAttribute('tabindex', '0');
+      info.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); info.click(); }
+      });
+    }
+    info.title = '查看详情';
+    info.setAttribute('aria-label', '查看详情');
+    info.addEventListener('click', function (e) {
+      e.stopPropagation();
+      openDetail(part, it.id);
+    });
+    b.appendChild(info);
+  }
+
   function buildOptionButtons() {
     PARTS.forEach(function (part) {
       var host = $(part.host);
@@ -443,12 +474,18 @@
       })[part.key];
       src.forEach(function (it) {
         var b = part.build(it);
-        b.addEventListener('click', function () {
+        b.dataset.id = it.id;
+        b.addEventListener('click', function (e) {
           if (b.classList.contains('disabled')) { toast(b.dataset.reason || '该组合不可选'); return; }
           state[part.key] = it.id;
           sanitize();
           sync();
         });
+        b.addEventListener('keydown', function (e) {
+          if (e.target !== b) return;
+          if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); b.click(); }
+        });
+        addDetailButton(b, part.key, it);
         host.appendChild(b);
       });
     });
@@ -457,7 +494,7 @@
       var host = $(seg.host);
       host.innerHTML = '';
       seg.list.forEach(function (it) {
-        var b = el('button', seg.grid ? 'opt' : '');
+        var b = el(seg.grid ? 'div' : 'button', seg.grid ? 'opt has-detail' : '');
         b.type = 'button';
         b.dataset.id = it.id;
         b.innerHTML = seg.label(it);
@@ -467,6 +504,25 @@
           sanitize();
           sync();
         });
+        if (seg.grid) {
+          b.setAttribute('role', 'button');
+          b.setAttribute('tabindex', '0');
+          b.addEventListener('keydown', function (e) {
+            if (e.target !== b) return;
+            if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); b.click(); }
+          });
+          var info = el('button', 'opt-info', 'i');
+          info.type = 'button';
+          info.title = '查看详情';
+          info.setAttribute('aria-label', '查看详情');
+          info.addEventListener('click', function (e) {
+            e.stopPropagation();
+            openDetail(seg.key, it.id);
+          });
+          b.appendChild(info);
+        } else {
+          addDetailButton(b, seg.key, it);
+        }
         host.appendChild(b);
       });
     });
@@ -494,11 +550,12 @@
     var hp = $('g-pack');
     hp.innerHTML = '';
     C.PACKS.forEach(function (it) {
-      var b = el('button', 'opt');
+      var b = el('div', 'opt');
       b.type = 'button';
       b.dataset.id = it.id;
       b.innerHTML = '<span class="opt-name">' + it.name + '</span>' + priceTag(it.d);
       b.addEventListener('click', function () { state.pack = it.id; sync(); });
+      addDetailButton(b, 'pack', it);
       hp.appendChild(b);
     });
   }
@@ -654,8 +711,15 @@
     }
 
     /* 配置一变，之前那份已下单的单据就不再对应当前配置，回到预览态 */
-    activeRecord = null;
-    quoteNo = '';
+    if (editing) {
+      /* 改单中：正在改的就是这张单，不能把它丢掉；同步刷新改单对比面板 */
+      activeRecord = editing;
+      quoteNo = editing.no;
+      if (typeof paintEditUI === 'function') paintEditUI();
+    } else {
+      activeRecord = null;
+      quoteNo = '';
+    }
     renderSheet(r);
     saveLocal();
   }
@@ -941,7 +1005,10 @@
   function bindNav() {
     Array.prototype.forEach.call(document.querySelectorAll('#topNav .nav-btn'), function (b) {
       b.addEventListener('click', function () {
-        if (!b.classList.contains('active')) setView(b.dataset.view);
+        if (!b.classList.contains('active')) {
+          if (editing && b.dataset.view !== 'config') stopEditing(true);
+          setView(b.dataset.view);
+        }
       });
     });
   }
@@ -1142,6 +1209,582 @@
     $(id).classList.remove('open');
     $(id).setAttribute('aria-hidden', 'true');
     document.body.style.overflow = '';
+  }
+
+  /* ===================================================================== */
+  /* 材质详情弹层                                                          */
+  /* ===================================================================== */
+  var DETAIL_META = {
+    type: { label: '伞型', list: C.TYPES },
+    fabric: { label: '伞面布', list: C.FABRICS },
+    print: { label: '印刷工艺', list: C.PRINTS },
+    ribs: { label: '伞骨', list: C.RIBS },
+    shaft: { label: '伞杆', list: C.SHAFTS },
+    handle: { label: '伞头', list: C.HANDLES },
+    tip: { label: '伞珠', list: C.TIPS },
+    opening: { label: '开收机构', list: C.OPENINGS },
+    finish: { label: '表面处理', list: C.FINISHES },
+    pack: { label: '包装', list: C.PACKS },
+    ribcount: { label: '伞骨数', list: C.RIBCOUNTS },
+    handleshape: { label: '伞头形态', list: C.HANDLESHAPES },
+    tipshape: { label: '伞珠形态', list: C.TIPSHAPES },
+    strap: { label: '伞带', list: C.STRAPS },
+    label: { label: '标签', list: C.LABELS }
+  };
+  var detailCtx = null;
+
+  function detailPriceText(it) {
+    if (it.perColor) return '+' + P.money(it.perColor) + ' / 色';
+    if (it.d == null) return '';
+    if (!it.d) return '标配 · 不加价';
+    return (it.d > 0 ? '+' : '−') + P.money(Math.abs(it.d)) + ' 元 / 支';
+  }
+
+  function detailRow(k, v, cls) {
+    if (v == null || v === '') return '';
+    return '<div class="dt-row' + (cls ? ' ' + cls : '') + '"><span class="dt-k">' + esc(k) +
+      '</span><span class="dt-v">' + v + '</span></div>';
+  }
+
+  /* ---------------------------------------------------------------------
+   * 示意图：项目里没有实拍素材，这里按目录参数（颜色 / 骨数 / 形状）现画 SVG。
+   * 好处是新增材质不用补图，换语言、换配置也不会失真；
+   * 左图看整体，右图是这一项放大后的特写。
+   * ------------------------------------------------------------------- */
+  var artSeq = 0;
+  function artUid(p) { artSeq += 1; return p + artSeq; }
+  function pickOne(list, id) { return P.byId(list, id) || list[0]; }
+  function r1(v) { return Math.round(v * 10) / 10; }
+
+  var RIB_COLOR = {
+    steel: '#9aa3ad', black: '#2f3339', alu: '#c3c8cf', fiber: '#3a3f47',
+    cf: '#24262b', sst: '#b9c1cc', bamboo: '#b59463'
+  };
+
+  function canopyGeom(n) {
+    n = Math.max(6, Math.min(16, n || 8));
+    var tips = [];
+    for (var i = 0; i <= n; i++) {
+      var th = Math.PI - Math.PI * i / n;
+      tips.push({ x: 120 + 92 * Math.cos(th), y: 140 + 44 * Math.sin(th) });
+    }
+    return { tips: tips, n: n };
+  }
+
+  function canopyOutline(g) {
+    var t = g.tips;
+    var d = 'M120 24 Q62 30 ' + r1(t[0].x) + ' ' + r1(t[0].y);
+    for (var i = 0; i < t.length - 1; i++) {
+      var a = t[i], b = t[i + 1];
+      d += ' Q' + r1((a.x + b.x) / 2) + ' ' + r1((a.y + b.y) / 2 + 9) +
+        ' ' + r1(b.x) + ' ' + r1(b.y);
+    }
+    return d + ' Q178 30 120 24 Z';
+  }
+
+  /* 印刷工艺的叠加纹理：图案 / 渐变都行，统一用 url(#id) 引用 */
+  function printDef(printId, pid) {
+    if (printId === 'none') return '';
+    if (printId === 'silk') {
+      return '<pattern id="' + pid + '" width="30" height="30" patternUnits="userSpaceOnUse">' +
+        '<circle cx="8" cy="9" r="3.6" fill="#fff" fill-opacity=".8"/>' +
+        '<rect x="16" y="15" width="8" height="8" rx="1.4" fill="#fff" fill-opacity=".55"/>' +
+        '</pattern>';
+    }
+    if (printId === 'transfer') {
+      return '<linearGradient id="' + pid + '" x1="0" y1="0" x2="1" y2="1">' +
+        '<stop offset="0%" stop-color="#f7b3a4"/><stop offset="45%" stop-color="#8fc4e8"/>' +
+        '<stop offset="100%" stop-color="#b7e4c7"/></linearGradient>';
+    }
+    if (printId === 'digital') {
+      return '<pattern id="' + pid + '" width="9" height="9" patternUnits="userSpaceOnUse">' +
+        '<circle cx="2.5" cy="2.5" r="1.5" fill="#fff" fill-opacity=".75"/>' +
+        '<circle cx="6.5" cy="6.5" r="1.5" fill="#fff" fill-opacity=".45"/></pattern>';
+    }
+    if (printId === 'full') {
+      return '<pattern id="' + pid + '" width="22" height="22" patternUnits="userSpaceOnUse">' +
+        '<circle cx="6" cy="6" r="4" fill="#fff" fill-opacity=".62"/>' +
+        '<circle cx="16" cy="16" r="4" fill="#fff" fill-opacity=".4"/>' +
+        '<circle cx="17" cy="5" r="2" fill="#fff" fill-opacity=".5"/></pattern>';
+    }
+    if (printId === 'gold') {
+      return '<linearGradient id="' + pid + '" x1="0" y1="0" x2="1" y2="0.6">' +
+        '<stop offset="0%" stop-color="#fbf1d2"/><stop offset="40%" stop-color="#c9a24a"/>' +
+        '<stop offset="70%" stop-color="#8a6520"/><stop offset="100%" stop-color="#e8d29a"/></linearGradient>';
+    }
+    /* reflective */
+    return '<linearGradient id="' + pid + '" x1="0" y1="0" x2="1" y2="1">' +
+      '<stop offset="0%" stop-color="#ffffff" stop-opacity=".15"/>' +
+      '<stop offset="42%" stop-color="#e8f2ff" stop-opacity=".95"/>' +
+      '<stop offset="58%" stop-color="#c8d8e8" stop-opacity=".5"/>' +
+      '<stop offset="100%" stop-color="#ffffff" stop-opacity=".15"/></linearGradient>';
+  }
+
+  var ART_FOCUS = {
+    type: [120, 128, 76], fabric: [120, 116, 66], print: [120, 116, 66],
+    ribs: [120, 120, 70], ribcount: [120, 120, 70], shaft: [120, 198, 26],
+    finish: [120, 198, 26], handle: [116, 238, 30], handleshape: [116, 238, 30],
+    tip: [120, 22, 20], tipshape: [120, 22, 20], opening: [120, 172, 24],
+    pack: [120, 250, 34], strap: [120, 150, 42], label: [120, 150, 42]
+  };
+
+  function handleArt(hs, color) {
+    var c = color || '#2b2b2e';
+    if (hs === 'hook') {
+      return '<path d="M120 228 v12 c0 16 -11 23 -23 19" fill="none" stroke="' + c +
+        '" stroke-width="9" stroke-linecap="round"/>';
+    }
+    if (hs === 'curve') {
+      return '<path d="M120 228 v10 c0 12 -8 17 -17 15" fill="none" stroke="' + c +
+        '" stroke-width="8.5" stroke-linecap="round"/>';
+    }
+    if (hs === 't') {
+      return '<rect x="102" y="226" width="36" height="9" rx="4.5" fill="' + c + '"/>' +
+        '<rect x="116.5" y="222" width="7" height="8" fill="' + c + '"/>';
+    }
+    if (hs === 'hidden') {
+      return '<rect x="115" y="226" width="10" height="14" rx="5" fill="' + c + '"/>';
+    }
+    return '<rect x="114" y="226" width="12" height="26" rx="6" fill="' + c + '"/>';
+  }
+
+  /* 特写画框里的手柄：200×170 坐标系，杆身自上而下接手柄 */
+  function handleZoomArt(hs, color) {
+    var c = color || '#2b2b2e';
+    var shaft = '<rect x="92" y="8" width="16" height="76" rx="8" fill="#c3c8cf"/>' +
+      '<rect x="97" y="8" width="6" height="76" fill="#fff" opacity=".45"/>';
+    var g = '';
+    if (hs === 'hook') {
+      g = '<path d="M100 78 v16 c0 26 -17 38 -33 30" fill="none" stroke="' + c +
+        '" stroke-width="14" stroke-linecap="round"/>';
+    } else if (hs === 'curve') {
+      g = '<path d="M100 78 v14 c0 20 -13 28 -26 24" fill="none" stroke="' + c +
+        '" stroke-width="13" stroke-linecap="round"/>';
+    } else if (hs === 't') {
+      g = '<rect x="74" y="76" width="52" height="13" rx="6.5" fill="' + c + '"/>' +
+        '<rect x="93" y="70" width="14" height="10" fill="' + c + '"/>';
+    } else if (hs === 'hidden') {
+      g = '<rect x="92" y="76" width="16" height="24" rx="8" fill="' + c + '"/>';
+    } else {
+      g = '<rect x="90" y="76" width="20" height="62" rx="10" fill="' + c + '"/>' +
+        '<rect x="96" y="84" width="5" height="46" rx="2.5" fill="#fff" opacity=".18"/>';
+    }
+    return shaft + g;
+  }
+
+  function tipArt(ts, color) {
+    var c = color || '#2a2a2a';
+    if (ts === 'gourd') {
+      return '<circle cx="120" cy="13" r="3.2" fill="' + c + '"/>' +
+        '<circle cx="120" cy="21" r="4.8" fill="' + c + '"/>';
+    }
+    if (ts === 'square') {
+      return '<rect x="115.4" y="12" width="9.2" height="9.2" rx="1.2" fill="' + c + '"/>';
+    }
+    if (ts === 'tube') {
+      return '<rect x="115.6" y="6" width="8.8" height="16" rx="2.4" fill="' + c + '"/>';
+    }
+    return '<circle cx="120" cy="17" r="4.8" fill="' + c + '"/>';
+  }
+
+  function umbrellaSvg(cfg, partKey) {
+    var fab = pickOne(C.FABRICS, cfg.fabric);
+    var rib = pickOne(C.RIBS, cfg.ribs);
+    var fin = pickOne(C.FINISHES, cfg.finish);
+    var hd = pickOne(C.HANDLES, cfg.handle);
+    var hs = pickOne(C.HANDLESHAPES, cfg.handleshape);
+    var tp = pickOne(C.TIPS, cfg.tip);
+    var ts = pickOne(C.TIPSHAPES, cfg.tipshape);
+    var pr = pickOne(C.PRINTS, cfg.print);
+    var rc = parseInt(cfg.ribcount, 10) || 8;
+
+    var uid = artUid('u');
+    var clipId = uid + 'c', texId = uid + 't', prId = uid + 'p';
+    var g = canopyGeom(rc);
+    var outline = canopyOutline(g);
+    var shaftColor = fin.id === 'raw' ? '#b9c1cc' : fin.sw;
+    var ribColor = RIB_COLOR[rib.id] || '#8d949e';
+
+    var s = '<svg viewBox="0 0 240 268" class="art-umbrella" role="img">';
+    s += '<defs><clipPath id="' + clipId + '"><path d="' + outline + '"/></clipPath>';
+    s += '<pattern id="' + texId + '" width="7" height="7" patternUnits="userSpaceOnUse">' +
+      '<path d="M0 0H7M0 3.5H7" stroke="#fff" stroke-opacity=".18" stroke-width=".8"/>' +
+      '<path d="M0 0V7M3.5 0V7" stroke="#000" stroke-opacity=".09" stroke-width=".8"/>' +
+      '</pattern>' + printDef(pr.id, prId) + '</defs>';
+
+    s += '<ellipse cx="120" cy="258" rx="62" ry="7" fill="#000" opacity=".07"/>';
+
+    /* 伞杆：先画，被伞面压住上半段 */
+    s += '<rect x="116.4" y="26" width="7.2" height="206" rx="3.6" fill="' + shaftColor + '"/>';
+    s += '<rect x="117.6" y="26" width="2.2" height="206" fill="#fff" opacity=".3"/>';
+
+    /* 伞面 */
+    s += '<path d="' + outline + '" fill="' + fab.sw + '" fill-opacity="' +
+      (fab.translucent ? .5 : 1) + '" stroke="rgba(0,0,0,.28)" stroke-width="1.2"/>';
+
+    var t = g.tips, i;
+    for (i = 0; i < t.length - 1; i++) {
+      var a = t[i], b = t[i + 1];
+      s += '<path d="M120 24 L' + r1(a.x) + ' ' + r1(a.y) + ' Q' +
+        r1((a.x + b.x) / 2) + ' ' + r1((a.y + b.y) / 2 + 9) + ' ' +
+        r1(b.x) + ' ' + r1(b.y) + ' Z" fill="' + (i % 2 ? '#000' : '#fff') +
+        '" opacity="' + (i % 2 ? .13 : .07) + '"/>';
+    }
+    for (i = 0; i < t.length; i++) {
+      s += '<line x1="120" y1="30" x2="' + r1(t[i].x) + '" y2="' + r1(t[i].y) +
+        '" stroke="' + ribColor + '" stroke-opacity=".55" stroke-width="1"/>';
+    }
+
+    s += '<g clip-path="url(#' + clipId + ')">';
+    s += '<rect x="0" y="0" width="240" height="268" fill="url(#' + texId + ')"/>';
+    if (pr.id !== 'none' && fab.print.indexOf(pr.id) >= 0) {
+      s += '<rect x="0" y="0" width="240" height="268" fill="url(#' + prId + ')" opacity=".8"/>';
+    }
+    s += '</g>';
+
+    s += tipArt(ts.id, tp.sw);
+    s += handleArt(hs.id, hd.sw);
+
+    var f = ART_FOCUS[partKey];
+    if (f) {
+      s += '<circle cx="' + f[0] + '" cy="' + f[1] + '" r="' + f[2] +
+        '" fill="none" stroke="#a52a25" stroke-opacity=".5" stroke-width="1.3" stroke-dasharray="4 5"/>';
+    }
+    return s + '</svg>';
+  }
+
+  /* 特写画框里的伞带：布带 + 不同扣件 */
+  function strapZoomArt(sid) {
+    var band = '<path d="M40 74 h120 v34 h-120 z" fill="#5a6f5c"/>' +
+      '<path d="M40 74 h120 v6 h-120 z" fill="#000" opacity=".18"/>' +
+      '<path d="M40 104 h120 v4 h-120 z" fill="#000" opacity=".12"/>' +
+      '<path d="M56 74 v34 M144 74 v34" stroke="#fff" stroke-opacity=".18" stroke-dasharray="3 3"/>';
+    var hook = '<circle cx="100" cy="91" r="13" fill="none" stroke="#c9c4b8" stroke-width="5"/>';
+    if (sid === 'velcro') {
+      return band +
+        '<rect x="66" y="70" width="34" height="42" rx="4" fill="#4a5c4c"/>' +
+        '<path d="M66 78 h34 M66 86 h34 M66 94 h34 M66 102 h34" stroke="#fff" stroke-opacity=".28" stroke-width="1.4"/>' +
+        '<rect x="100" y="70" width="34" height="42" rx="4" fill="#6d8070"/>' +
+        '<path d="M100 78 h34 M100 86 h34 M100 94 h34 M100 102 h34" stroke="#fff" stroke-opacity=".45" stroke-width="1.4"/>';
+    }
+    if (sid === 'snap') {
+      return band +
+        '<circle cx="100" cy="91" r="15" fill="#b9b2a4"/>' +
+        '<circle cx="100" cy="91" r="15" fill="none" stroke="#8d8677"/>' +
+        '<circle cx="100" cy="91" r="8" fill="#d8d2c6"/>' +
+        '<circle cx="100" cy="91" r="8" fill="none" stroke="#8d8677" stroke-width="1.2"/>' +
+        '<path d="M97 88 l6 6 M103 88 l-6 6" stroke="#8d8677" stroke-width="1.4"/>';
+    }
+    if (sid === 'elastic') {
+      return band +
+        '<path d="M74 66 q26 10 52 0 v10 q-26 10 -52 0 z" fill="#6d8070"/>' +
+        '<path d="M74 66 q26 10 52 0" fill="none" stroke="#3f4f41" stroke-width="1.6"/>' +
+        '<rect x="88" y="62" width="24" height="16" rx="4" fill="#3f4f41"/>';
+    }
+    if (sid === 'magnet') {
+      return band +
+        '<rect x="76" y="76" width="20" height="30" rx="3" fill="#c9a24a"/>' +
+        '<rect x="104" y="76" width="20" height="30" rx="3" fill="#c9a24a"/>' +
+        '<rect x="76" y="76" width="20" height="7" rx="3" fill="#e6cf94"/>' +
+        '<rect x="104" y="76" width="20" height="7" rx="3" fill="#e6cf94"/>' +
+        '<path d="M96 84 q4 7 0 14" fill="none" stroke="#a52a25" stroke-opacity=".55" stroke-width="1.6" stroke-dasharray="3 3"/>';
+    }
+    if (sid === 'leather') {
+      return band +
+        '<path d="M70 70 h60 q8 0 8 8 v18 q0 8 -8 8 h-60 q-8 0 -8 -8 v-18 q0 -8 8 -8 z" fill="#8a5f3a"/>' +
+        '<path d="M70 70 h60 q8 0 8 8 v4 h-76 v-4 q0 -8 8 -8 z" fill="#a3744c"/>' +
+        '<circle cx="86" cy="94" r="3" fill="#f2ead9"/>' +
+        '<circle cx="114" cy="94" r="3" fill="#f2ead9"/>' +
+        '<path d="M92 94 h16" stroke="#f2ead9" stroke-width="1.6"/>';
+    }
+    return band + hook;
+  }
+
+  /* 特写画框里的标签：不同工艺的标样 */
+  function labelZoomArt(lid) {
+    var cloth = '<rect x="44" y="46" width="112" height="78" rx="6" fill="#3f4a3f"/>' +
+      '<path d="M44 60 h112 M44 74 h112 M44 88 h112 M44 102 h112" stroke="#fff" stroke-opacity=".1"/>' +
+      '<path d="M64 46 v78 M88 46 v78 M112 46 v78 M136 46 v78" stroke="#fff" stroke-opacity=".1"/>';
+    if (lid === 'none') {
+      return cloth +
+        '<circle cx="100" cy="85" r="26" fill="none" stroke="#f2ead9" stroke-opacity=".5" stroke-width="1.6" stroke-dasharray="4 5"/>' +
+        '<path d="M84 85 h32" stroke="#f2ead9" stroke-opacity=".5" stroke-width="1.6"/>';
+    }
+    if (lid === 'woven') {
+      return cloth +
+        '<rect x="62" y="66" width="76" height="38" rx="3" fill="#f2ead9"/>' +
+        '<rect x="62" y="66" width="76" height="38" rx="3" fill="none" stroke="#c9bda0"/>' +
+        '<path d="M70 78 h60 M70 86 h52 M70 94 h44" stroke="#5a4a34" stroke-width="2.6" stroke-linecap="round"/>';
+    }
+    if (lid === 'printed') {
+      return cloth +
+        '<rect x="62" y="66" width="76" height="38" rx="3" fill="#fbfaf7"/>' +
+        '<rect x="62" y="66" width="76" height="38" rx="3" fill="none" stroke="#d8d2c6"/>' +
+        '<path d="M70 78 h58 M70 86 h46 M70 94 h38" stroke="#2f3339" stroke-width="1.8" stroke-linecap="round" stroke-opacity=".8"/>';
+    }
+    if (lid === 'heat') {
+      return cloth +
+        '<rect x="62" y="66" width="76" height="38" rx="3" fill="#2f3339"/>' +
+        '<path d="M70 78 h60 M70 86 h50 M70 94 h40" stroke="#c9a24a" stroke-width="2.6" stroke-linecap="round"/>';
+    }
+    if (lid === 'leather') {
+      return cloth +
+        '<path d="M64 68 h72 q6 0 6 6 v22 q0 6 -6 6 h-72 q-6 0 -6 -6 v-22 q0 -6 6 -6 z" fill="#8a5f3a"/>' +
+        '<path d="M64 68 h72 q6 0 6 6 v3 h-84 v-3 q0 -6 6 -6 z" fill="#a3744c"/>' +
+        '<path d="M70 88 h60" stroke="#f2ead9" stroke-width="2" stroke-linecap="round" stroke-opacity=".8"/>';
+    }
+    return cloth;
+  }
+
+  /* 特写画框里的包装：按包装类型画不同容器 */
+  function packZoomArt(pid) {
+    var box = '<rect x="46" y="52" width="108" height="76" rx="6" fill="#e8e2d8" stroke="#c9c4b8"/>' +
+      '<rect x="46" y="52" width="108" height="20" rx="6" fill="#d8d0c2"/>' +
+      '<rect x="96" y="52" width="8" height="76" fill="#c9c4b8" opacity=".55"/>' +
+      '<path d="M46 80 h108" stroke="#c9c4b8"/>';
+    var fabric = '#5a6f5c';
+    if (pid === 'none') {
+      return '<rect x="34" y="58" width="132" height="70" rx="4" fill="#d8c9ae" stroke="#bfae90"/>' +
+        '<path d="M34 74 h132 M34 112 h132" stroke="#bfae90"/>' +
+        '<path d="M78 58 v70" stroke="#bfae90" stroke-dasharray="4 4"/>';
+    }
+    if (pid === 'sleeve') {
+      return '<path d="M64 40 h72 l6 88 h-84 z" fill="' + fabric + '"/>' +
+        '<path d="M64 40 h72 l2 20 h-76 z" fill="#000" opacity=".16"/>' +
+        '<path d="M70 108 h60" stroke="#fff" stroke-opacity=".4" stroke-width="1.6"/>' +
+        '<path d="M100 40 v88" stroke="#fff" stroke-opacity=".22"/>';
+    }
+    if (pid === 'mesh') {
+      var d = '', i;
+      for (i = 0; i < 9; i++) d += '<path d="M' + (58 + i * 11) + ' 42 v86" stroke="#8d949e" stroke-width=".9" stroke-opacity=".8"/>';
+      for (i = 0; i < 7; i++) d += '<path d="M56 ' + (46 + i * 13) + ' h90" stroke="#8d949e" stroke-width=".9" stroke-opacity=".8"/>';
+      return '<path d="M56 40 h90 l-6 90 h-78 z" fill="#f2f1ec" opacity=".7"/>' + d +
+        '<path d="M56 40 h90" stroke="#6b7178" stroke-width="2.6"/>';
+    }
+    if (pid === 'pouch') {
+      return '<path d="M60 38 h80 l8 92 h-96 z" fill="#6b4a34"/>' +
+        '<path d="M60 38 h80 l2 16 h-84 z" fill="#000" opacity=".2"/>' +
+        '<path d="M74 96 h52" stroke="#c9a06a" stroke-width="2"/>' +
+        '<circle cx="100" cy="96" r="5" fill="#c9a06a"/>';
+    }
+    if (pid === 'tube') {
+      return '<rect x="70" y="26" width="60" height="112" rx="8" fill="#e0d6c6" stroke="#c1b39c"/>' +
+        '<ellipse cx="100" cy="26" rx="30" ry="9" fill="#efe8dc" stroke="#c1b39c"/>' +
+        '<rect x="70" y="52" width="60" height="14" fill="#c1b39c" opacity=".35"/>' +
+        '<path d="M100 26 v112" stroke="#c1b39c" stroke-opacity=".5" stroke-dasharray="4 4"/>';
+    }
+    if (pid === 'bag') {
+      return '<path d="M56 52 h88 v78 h-88 z" fill="#efe6d6" stroke="#cbbfa8"/>' +
+        '<path d="M78 52 c0 -22 44 -22 44 0" fill="none" stroke="#cbbfa8" stroke-width="3"/>' +
+        '<rect x="56" y="52" width="88" height="10" fill="#dccfb8"/>' +
+        '<circle cx="100" cy="92" r="14" fill="none" stroke="#a52a25" stroke-opacity=".55" stroke-width="1.6"/>';
+    }
+    if (pid === 'gift') {
+      return '<rect x="48" y="56" width="104" height="72" rx="4" fill="#f0e7d8" stroke="#cbbfa8"/>' +
+        '<rect x="96" y="56" width="10" height="72" fill="#a52a25" opacity=".8"/>' +
+        '<rect x="48" y="88" width="104" height="10" fill="#a52a25" opacity=".8"/>' +
+        '<path d="M100 56 c-16 -14 -34 -4 -22 8" fill="none" stroke="#a52a25" stroke-width="3"/>' +
+        '<path d="M104 56 c16 -14 34 -4 22 8" fill="none" stroke="#a52a25" stroke-width="3"/>';
+    }
+    return box;
+  }
+
+  /* 局部特写：200×170 的小画框，按部件换画法 */
+  function zoomSvg(partKey, it) {
+    var uid = artUid('z');
+    var s = '<svg viewBox="0 0 200 170" class="art-zoom" role="img">';
+    var body = '';
+
+    if (partKey === 'fabric') {
+      var tid = uid + 't';
+      body = '<defs><pattern id="' + tid + '" width="7" height="7" patternUnits="userSpaceOnUse">' +
+        '<path d="M0 0H7M0 3.5H7" stroke="#fff" stroke-opacity=".24" stroke-width=".9"/>' +
+        '<path d="M0 0V7M3.5 0V7" stroke="#000" stroke-opacity=".1" stroke-width=".9"/></pattern></defs>' +
+        '<rect x="16" y="14" width="168" height="142" rx="10" fill="' + (it.sw || '#8a8f98') + '"/>' +
+        '<rect x="16" y="14" width="168" height="142" rx="10" fill="url(#' + tid + ')"/>' +
+        '<path d="M16 44 Q100 26 184 44" fill="none" stroke="#fff" stroke-opacity=".22" stroke-width="1.2"/>' +
+        '<path d="M16 104 Q100 88 184 104" fill="none" stroke="#000" stroke-opacity=".08" stroke-width="1.2"/>' +
+        '<rect x="24" y="22" width="152" height="126" rx="6" fill="none" stroke="#fff" ' +
+        'stroke-opacity=".35" stroke-dasharray="3 4"/>';
+    } else if (partKey === 'strap') {
+      body = strapZoomArt(it.id);
+    } else if (partKey === 'label') {
+      body = labelZoomArt(it.id);
+    } else if (partKey === 'print') {
+      var base = pickOne(C.FABRICS, state.fabric);
+      var pid = uid + 'p';
+      body = '<defs>' + printDef(it.id, pid) + '</defs>' +
+        '<rect x="16" y="14" width="168" height="142" rx="10" fill="' + base.sw + '"/>' +
+        (it.id === 'none' ? '' :
+          '<rect x="16" y="14" width="168" height="142" rx="10" fill="url(#' + pid + ')" opacity=".9"/>') +
+        '<rect x="16" y="14" width="168" height="142" rx="10" fill="none" stroke="rgba(0,0,0,.25)"/>';
+    } else if (partKey === 'ribs' || partKey === 'ribcount') {
+      var ribColor = RIB_COLOR[it.id] || '#8d949e';
+      var n = partKey === 'ribcount' ? (parseInt(it.id, 10) || 8) : 8;
+      body = '<circle cx="100" cy="120" r="7" fill="#4a4e55"/>';
+      for (var i = 0; i < n; i++) {
+        var ang = Math.PI + Math.PI * i / (n - 1);
+        var x2 = 100 + 82 * Math.cos(ang), y2 = 120 + 84 * Math.sin(ang);
+        body += '<line x1="100" y1="120" x2="' + r1(x2) + '" y2="' + r1(y2) +
+          '" stroke="' + ribColor + '" stroke-width="3" stroke-linecap="round"/>';
+        body += '<circle cx="' + r1(x2) + '" cy="' + r1(y2) + '" r="2.6" fill="' + ribColor + '"/>';
+      }
+      body += '<line x1="100" y1="120" x2="100" y2="150" stroke="#b9c1cc" stroke-width="4" stroke-linecap="round"/>';
+      if (partKey === 'ribs') {
+        body += '<circle cx="100" cy="120" r="13" fill="none" stroke="#a52a25" stroke-opacity=".45" stroke-width="1.3"/>';
+      }
+    } else if (partKey === 'shaft' || partKey === 'finish') {
+      var col = it.sw || '#b9c1cc';
+      /* 左侧一段杆件（带高光与镀层反光），右侧一个截面圆示意管壁 */
+      body = '<rect x="56" y="16" width="38" height="138" rx="8" fill="' + col + '"/>' +
+        '<rect x="62" y="16" width="9" height="138" fill="#fff" opacity=".4"/>' +
+        '<rect x="84" y="16" width="6" height="138" fill="#000" opacity=".16"/>' +
+        '<ellipse cx="75" cy="16" rx="19" ry="6" fill="' + col + '"/>' +
+        '<ellipse cx="75" cy="16" rx="19" ry="6" fill="#fff" opacity=".22"/>' +
+        '<ellipse cx="75" cy="154" rx="19" ry="6" fill="#000" opacity=".18"/>' +
+        '<circle cx="146" cy="85" r="26" fill="' + col + '"/>' +
+        '<circle cx="146" cy="85" r="26" fill="none" stroke="#000" stroke-opacity=".12"/>' +
+        '<circle cx="146" cy="85" r="16" fill="#fbfaf7"/>' +
+        '<circle cx="146" cy="85" r="16" fill="none" stroke="#000" stroke-opacity=".12"/>' +
+        '<path d="M120 85 h52" stroke="#c9c4b8" stroke-width="1" stroke-dasharray="3 3"/>' +
+        '<path d="M146 59 v52" stroke="#c9c4b8" stroke-width="1" stroke-dasharray="3 3"/>';
+    } else if (partKey === 'handle' || partKey === 'handleshape') {
+      var hcol = it.sw || (partKey === 'handleshape' ? pickOne(C.HANDLES, state.handle).sw : '#2b2b2e');
+      var hshape = partKey === 'handleshape' ? it.id : state.handleshape;
+      body = handleZoomArt(hshape, hcol) +
+        '<circle cx="100" cy="112" r="46" fill="none" stroke="#a52a25" stroke-opacity=".35" stroke-width="1.3" stroke-dasharray="4 5"/>';
+    } else if (partKey === 'tip' || partKey === 'tipshape') {
+      var tcol = it.sw || (partKey === 'tipshape' ? pickOne(C.TIPS, state.tip).sw : '#2a2a2a');
+      var tshape = partKey === 'tipshape' ? it.id : state.tipshape;
+      /* 杆先画、珠后画：珠压在杆顶端，不会出现杆穿过珠子的错觉 */
+      body = '<path d="M100 132 v30" stroke="#c3c8cf" stroke-width="5" stroke-linecap="round"/>' +
+        '<g transform="translate(100,86) scale(6) translate(-120,-17)">' + tipArt(tshape, tcol) + '</g>' +
+        '<circle cx="100" cy="76" r="42" fill="none" stroke="#a52a25" stroke-opacity=".35" stroke-width="1.3" stroke-dasharray="4 5"/>';
+    } else if (partKey === 'opening') {
+      body = '<rect x="86" y="8" width="28" height="154" rx="14" fill="#c3c8cf"/>' +
+        '<rect x="92" y="8" width="8" height="154" fill="#fff" opacity=".45"/>' +
+        '<rect x="60" y="58" width="34" height="20" rx="6" fill="#a52a25"/>' +
+        '<rect x="60" y="58" width="34" height="20" rx="6" fill="none" stroke="rgba(0,0,0,.25)"/>' +
+        '<path d="M78 96 h30 M78 104 h30 M78 112 h30" stroke="#8d949e" stroke-width="2.4" stroke-linecap="round"/>' +
+        '<path d="M76 96 q-6 4 0 8 M76 104 q-6 4 0 8 M76 112 q-6 4 0 8" fill="none" stroke="#8d949e" stroke-width="1.6"/>';
+    } else if (partKey === 'type') {
+      /* 伞型特写：折叠伞画收拢轮廓 + 收纳长度标注；直杆伞画侧面轮廓 + 伞面直径标注 */
+      var tcol2 = pickOne(C.FABRICS, state.fabric).sw;
+      var finCol = pickOne(C.FINISHES, state.finish).sw || '#9aa3ad';
+      var hdCol = pickOne(C.HANDLES, state.handle).sw || '#2b2b2e';
+      var isFold = !!pickOne(C.TYPES, it.id).folding;
+      body = isFold
+        ? '<rect x="74" y="14" width="28" height="118" rx="14" fill="' + tcol2 + '"/>' +
+          '<rect x="80" y="14" width="8" height="118" rx="4" fill="#fff" opacity=".22"/>' +
+          '<rect x="70" y="58" width="36" height="10" rx="5" fill="#2f3339" opacity=".45"/>' +
+          '<rect x="83" y="132" width="10" height="24" rx="5" fill="' + hdCol + '"/>' +
+          '<path d="M126 14 v142" stroke="#c9c4b8" stroke-width="1.3" stroke-dasharray="3 4"/>' +
+          '<path d="M121 14 h10 M121 156 h10" stroke="#c9c4b8" stroke-width="1.3"/>'
+        : '<path d="M22 92 Q100 30 178 92 Q100 108 22 92 Z" fill="' + tcol2 + '"/>' +
+          '<path d="M22 92 Q100 44 178 92" fill="none" stroke="#fff" stroke-opacity=".3" stroke-width="1.4"/>' +
+          '<path d="M100 100 v44" stroke="' + finCol + '" stroke-width="6" stroke-linecap="round"/>' +
+          '<path d="M100 144 c0 13 -16 15 -20 5" fill="none" stroke="' + hdCol + '" stroke-width="6" stroke-linecap="round"/>' +
+          '<path d="M18 92 h164" stroke="#c9c4b8" stroke-width="1.3" stroke-dasharray="3 4"/>' +
+          '<path d="M18 87 v10 M182 87 v10" stroke="#c9c4b8" stroke-width="1.3"/>';
+    } else if (partKey === 'pack') {
+      body = packZoomArt(it.id);
+    } else {
+      body = '<rect x="34" y="30" width="132" height="110" rx="12" fill="' + (it.sw || '#8a8f98') + '"/>' +
+        '<rect x="34" y="30" width="132" height="110" rx="12" fill="none" stroke="rgba(0,0,0,.2)"/>';
+    }
+
+    s += '<rect x="4" y="4" width="192" height="162" rx="12" fill="#fbfaf7"/>' + body + '</svg>';
+    return s;
+  }
+
+  function detailFigure(partKey, it) {
+    var cfg = {}, k;
+    for (k in state) cfg[k] = state[k];
+    cfg[partKey] = it.id;
+    var meta = DETAIL_META[partKey];
+    return '<div class="dt-fig">' +
+      '<figure class="dt-tile"><div class="dt-frame">' + umbrellaSvg(cfg, partKey) + '</div>' +
+      '<figcaption>整体效果 · 按当前配置渲染</figcaption></figure>' +
+      '<figure class="dt-tile"><div class="dt-frame">' + zoomSvg(partKey, it) + '</div>' +
+      '<figcaption>局部特写 · ' + esc(meta.label) + '</figcaption></figure>' +
+      '</div>';
+  }
+
+  function detailHtml(partKey, it) {
+    var meta = DETAIL_META[partKey];
+    var head = '<div class="dt-head">' +
+      (it.sw ? '<span class="swatch-dot dt-sw" style="background:' + it.sw + '"></span>' : '') +
+      '<div><div class="dt-name">' + esc(it.name) + '</div>' +
+      '<div class="dt-part">' + esc(meta.label) + '</div></div></div>';
+
+    var rows = [];
+    var hasPrice = false;
+    if (partKey === 'type') {
+      rows.push(detailRow('起订量', it.moq + ' 支'));
+      rows.push(detailRow('基价', '¥' + P.money(it.base) + ' / 支'));
+      rows.push(detailRow('可选开收方式', it.allowOpen.map(function (o) {
+        return esc(P.byId(C.OPENINGS, o).name);
+      }).join(' / ')));
+    } else if (partKey === 'fabric') {
+      rows.push(detailRow('规格', esc(it.spec)));
+      rows.push(detailRow('适用印刷工艺', it.print.map(function (p) {
+        return esc(P.byId(C.PRINTS, p).name);
+      }).join('、')));
+    } else if (partKey === 'print') {
+      if (it.perColor) {
+        rows.push(detailRow('加价', '+' + P.money(it.perColor) + ' 元 / 色'));
+      } else {
+        rows.push(detailRow('加价', detailPriceText(it)));
+      }
+      hasPrice = true;
+    } else if (partKey === 'ribs' || partKey === 'shaft') {
+      rows.push(detailRow('规格', esc(it.spec)));
+    } else if (partKey === 'opening' || partKey === 'handle' || partKey === 'tip' || partKey === 'pack') {
+      /* 文字说明在 desc 里，加价在通用价格行 */
+    }
+    if (!hasPrice && partKey !== 'type' && detailPriceText(it)) {
+      rows.push(detailRow('加价', detailPriceText(it)));
+    }
+
+    var desc = '';
+    if (it.desc) desc += '<p class="dt-desc">' + esc(it.desc) + '</p>';
+    if (it.note) desc += '<p class="dt-desc">' + esc(it.note) + '</p>';
+
+    var rsn = P.reason(state.type, partKey, it.id, state);
+    var st = '';
+    if (rsn) {
+      st = '<div class="dt-warn">当前配置下不可选：' + esc(rsn) + '</div>';
+    } else if (state[partKey] === it.id) {
+      st = '<div class="dt-ok">当前已选用此项</div>';
+    }
+
+    return head + detailFigure(partKey, it) + desc +
+      (rows.length ? '<div class="dt-rows">' + rows.join('') + '</div>' : '') + st;
+  }
+
+  function openDetail(partKey, optId) {
+    var meta = DETAIL_META[partKey];
+    if (!meta) return;
+    var it = P.byId(meta.list, optId);
+    if (!it) return;
+    detailCtx = { partKey: partKey, id: it.id };
+    $('detailKicker').textContent = '材质详情';
+    $('detailBody').innerHTML = detailHtml(partKey, it);
+    var pick = $('detailPick');
+    var rsn = P.reason(state.type, partKey, it.id, state);
+    pick.disabled = !!rsn;
+    pick.title = rsn || '';
+    pick.textContent = rsn ? '当前配置下不可选' : '选用此项';
+    openModal('detailModal');
+  }
+
+  function closeDetail() {
+    detailCtx = null;
+    closeModal('detailModal');
+  }
+
+  function refreshDetail() {
+    if (detailCtx) openDetail(detailCtx.partKey, detailCtx.id);
   }
 
   /* ===================================================================== */
@@ -1987,10 +2630,296 @@
     return null;
   }
 
+  /* ===================================================================== */
+  /* 改单模式：抬头 / 分区导航 / 对比面板 / 底部编辑坞                      */
+  /* ===================================================================== */
+  var EDIT_CFG_LABEL = {
+    type: '伞型', fabric: '伞面布', print: '印刷工艺', printColors: '印色数量',
+    printSides: '印刷面', ribs: '伞骨材质', ribcount: '骨数', shaft: '伞杆',
+    finish: '表面处理', handle: '伞头', handleshape: '伞头形态', tip: '伞珠',
+    tipshape: '伞珠形态', opening: '开收机构', strap: '收伞扎带',
+    label: '品牌标签', pack: '包装', rush: '加急生产', needDesign: '设计稿服务',
+    needSample: '首件打样', qty: '采购数量'
+  };
+  var EDIT_LEAD_LABEL = {
+    company: '客户名称', contact: '联系人', phone: '联系电话', im: '微信',
+    email: '邮箱', city: '交付城市', due: '期望交期', memo: '用途备注'
+  };
+  var EDIT_LISTS = {
+    type: C.TYPES, fabric: C.FABRICS, print: C.PRINTS, ribs: C.RIBS,
+    ribcount: C.RIBCOUNTS, shaft: C.SHAFTS, finish: C.FINISHES,
+    handle: C.HANDLES, handleshape: C.HANDLESHAPES, tip: C.TIPS,
+    tipshape: C.TIPSHAPES, opening: C.OPENINGS, strap: C.STRAPS,
+    label: C.LABELS, pack: C.PACKS
+  };
+  /* 哪一节对应哪些配置项 —— 导航红点、面板「已改」徽标都靠它 */
+  var EDIT_STEP_KEYS = {
+    '1': ['type'],
+    '2': ['fabric', 'print', 'printColors', 'printSides'],
+    '3': ['ribs', 'ribcount'],
+    '4': ['shaft', 'finish'],
+    '5': ['handle', 'handleshape'],
+    '6': ['tip', 'tipshape'],
+    '7': ['opening'],
+    '8': ['strap', 'label', 'pack'],
+    '9': ['qty', 'rush', 'needDesign', 'needSample']
+  };
+
+  function snapState() {
+    var o = {};
+    Object.keys(P.DEFAULTS).forEach(function (k) { o[k] = state[k]; });
+    return o;
+  }
+  function snapLead() {
+    return {
+      company: lead.company || '', contact: lead.contact || '', phone: lead.phone || '',
+      im: lead.im || '', email: lead.email || '', city: lead.city || '',
+      due: lead.due || '', memo: lead.memo || ''
+    };
+  }
+  function editStepOf(k) {
+    for (var s in EDIT_STEP_KEYS) {
+      if (EDIT_STEP_KEYS[s].indexOf(k) >= 0) return s;
+    }
+    return '9';
+  }
+  function editVal(key, v) {
+    if (key === 'printSides') return Number(v) === 2 ? '双面' : '单面';
+    if (key === 'printColors') return Number(v) + ' 色';
+    if (key === 'rush' || key === 'needDesign' || key === 'needSample') return v ? '需要' : '不需要';
+    if (key === 'qty') return Number(v).toLocaleString(langTag()) + ' 支';
+    var list = EDIT_LISTS[key];
+    if (list) {
+      var it = P.byId(list, v);
+      if (it) return it.name;
+    }
+    return (v == null || v === '') ? '—' : String(v);
+  }
+
+  /* 当前配置 / 客户信息 与 原单基线 的差异 */
+  function editDiff() {
+    if (!editing || !editBase) return [];
+    var out = [];
+    Object.keys(EDIT_CFG_LABEL).forEach(function (k) {
+      var a = editBase.state[k], b = state[k];
+      if (String(a == null ? '' : a) === String(b == null ? '' : b)) return;
+      out.push({
+        key: k, label: EDIT_CFG_LABEL[k], from: editVal(k, a), to: editVal(k, b),
+        step: editStepOf(k)
+      });
+    });
+    Object.keys(EDIT_LEAD_LABEL).forEach(function (k) {
+      var a = editBase.lead[k] || '', b = lead[k] || '';
+      if (a === b) return;
+      out.push({ key: 'lead.' + k, label: EDIT_LEAD_LABEL[k], from: a || '—', to: b || '—', step: '10' });
+    });
+    return out;
+  }
+
+  /* 当前身份真正能看到的那些分区（第 10 节分成客户版 / 业务员版） */
+  function editPanels() {
+    return Array.prototype.filter.call(document.querySelectorAll('.config > section.panel'), function (p) {
+      return p.style.display !== 'none' && !p.hidden;
+    });
+  }
+  function editPanelTitle(p) {
+    var h = p.querySelector('.panel-head h2');
+    if (!h) return '';
+    var t = '';
+    Array.prototype.forEach.call(h.childNodes, function (n) {
+      if (n.nodeType === 3) t += n.textContent;
+    });
+    return t.trim();
+  }
+  function editPanelNo(p) {
+    var i = p.querySelector('.panel-head h2 i');
+    return i ? i.textContent.trim() : (p.dataset.step || '');
+  }
+
+  /* 手机端导航条是横滑的：把当前一节滚到可见范围里，不然用户看不出自己在哪里 */
+  function revealNavChip(nav, chip) {
+    if (!nav || !chip) return;
+    if (nav.scrollWidth <= nav.clientWidth + 2) return;
+    var left = chip.offsetLeft - 12;
+    var right = chip.offsetLeft + chip.offsetWidth + 12;
+    if (left < nav.scrollLeft) {
+      nav.scrollLeft = left;
+    } else if (right > nav.scrollLeft + nav.clientWidth) {
+      nav.scrollLeft = right - nav.clientWidth;
+    }
+  }
+
+  function buildEditNav() {
+    var nav = $('editNav');
+    if (!nav) return;
+    nav.innerHTML = '';
+    var seen = {};
+    editPanels().forEach(function (p) {
+      var step = p.dataset.step || '';
+      if (seen[step]) return;
+      seen[step] = true;
+      var b = el('button', 'edit-nav-chip');
+      b.type = 'button';
+      b.dataset.step = step;
+      b.innerHTML = '<span class="n">' + esc(editPanelNo(p)) + '</span>' +
+        '<span>' + esc(editPanelTitle(p)) + '</span><span class="dot"></span>';
+      b.addEventListener('click', function () {
+        editNavPanel = step;
+        paintEditNav(editDiff());
+        revealNavChip(nav, b);
+        p.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+      nav.appendChild(b);
+    });
+    /* 顶栏和导航条的高度都会随换行变化，把真实高度告诉 CSS，吸顶和滚动定位才不会压住标题 */
+    var measureNav = function () {
+      var tb = document.querySelector('.topbar');
+      if (tb) {
+        document.documentElement.style.setProperty('--topbar-h', tb.offsetHeight + 'px');
+      }
+      if (!nav || nav.hidden) return;
+      document.documentElement.style.setProperty('--edit-nav-h', nav.offsetHeight + 'px');
+    };
+    measureNav();
+    if (!window.__editNavResize) {
+      window.__editNavResize = true;
+      window.addEventListener('resize', function () {
+        var n = $('editNav');
+        var tb = document.querySelector('.topbar');
+        if (tb) {
+          document.documentElement.style.setProperty('--topbar-h', tb.offsetHeight + 'px');
+        }
+        if (n && !n.hidden) {
+          document.documentElement.style.setProperty('--edit-nav-h', n.offsetHeight + 'px');
+        }
+      });
+      /* 滚动时高亮当前看到的那一节，不用回头猜自己在哪 */
+      var spyTick = 0;
+      window.addEventListener('scroll', function () {
+        if (!editing || spyTick) return;
+        spyTick = requestAnimationFrame(function () {
+          spyTick = 0;
+          if (!editing) return;
+          /* 阈值跟着实际吸顶条走：顶栏 + 导航条下面那一条线才算「当前在看的节」 */
+          var navEl = $('editNav');
+          var tbEl = document.querySelector('.topbar');
+          var top = (tbEl ? tbEl.offsetHeight : 62) + (navEl ? navEl.offsetHeight : 52) + 12;
+          var visible = document.querySelectorAll('#config .panel[data-step]');
+          var cur = '';
+          /* 取已经滚过顶线的那一节（最后越过线的那节），面板之间的留白间隙也不会让高亮断掉 */
+          Array.prototype.forEach.call(visible, function (p) {
+            if (p.style.display === 'none' || p.hidden) return;
+            if (p.getBoundingClientRect().top <= top) cur = p.dataset.step;
+          });
+          if (!cur) return;
+          if (cur === editNavPanel) return;
+          editNavPanel = cur;
+          paintEditNav(editDiff());
+          Array.prototype.forEach.call(document.querySelectorAll('#editNav .edit-nav-chip'), function (b) {
+            if (b.dataset.step === cur) revealNavChip(document.getElementById('editNav'), b);
+          });
+        });
+      }, { passive: true });
+    }
+  }
+
+  function paintEditNav(diff) {
+    var nav = $('editNav');
+    if (!nav) return;
+    var dirty = {};
+    diff.forEach(function (d) { if (d.step) dirty[d.step] = true; });
+    Array.prototype.forEach.call(nav.children, function (b) {
+      b.classList.toggle('dirty', !!dirty[b.dataset.step]);
+      b.classList.toggle('current', b.dataset.step === editNavPanel);
+    });
+  }
+
+  function paintPanelFlags(diff) {
+    var dirty = {};
+    diff.forEach(function (d) { if (d.step) dirty[d.step] = true; });
+    Array.prototype.forEach.call(document.querySelectorAll('.config > section.panel'), function (p) {
+      var h = p.querySelector('.panel-head h2');
+      if (!h) return;
+      var flag = h.querySelector('.edit-flag');
+      if (dirty[p.dataset.step]) {
+        if (!flag) { flag = el('i', 'edit-flag', '已改'); h.appendChild(flag); }
+      } else if (flag) flag.parentNode.removeChild(flag);
+    });
+  }
+
+  function paintEditUI() {
+    if (!editing) return;
+    var diff = editDiff();
+    var n = diff.length;
+
+    var cnt = $('editChanged');
+    if (cnt) cnt.textContent = String(n);
+    var bar = $('editBar');
+    var cbox = bar ? bar.querySelector('.edit-head-count') : null;
+    if (cbox) cbox.classList.toggle('zero', n === 0);
+
+    var sub = $('editSub');
+    if (sub) {
+      sub.textContent = (editing.company ? '客户 ' + editing.company + ' · ' : '') +
+        '原单 ' + Number(editing.qty || state.qty).toLocaleString(langTag()) + ' 支' +
+        ' · 保存后按修改项记入修改记录';
+    }
+
+    var dockSub = $('dockSub');
+    if (dockSub) {
+      dockSub.textContent = n
+        ? '已改 ' + n + ' 项 · 确认无误后点「保存修改」'
+        : '还没改动 · 选好要调整的项目后点「保存修改」';
+    }
+    var undo = $('btnEditUndo');
+    if (undo) undo.disabled = !n;
+
+    /* 右侧对比：原单报价 → 现在报价 */
+    var panel = $('editPanel');
+    if (panel) panel.hidden = false;
+    var r0 = P.quote(Object.assign({}, P.DEFAULTS, editBase.state));
+    var r1 = P.quote(state);
+    var lines = $('epLines');
+    if (lines) {
+      function deltaSpan(d) {
+        return d ? ' <span class="delta ' + (d > 0 ? 'up' : 'down') + '">' +
+          (d > 0 ? '+' : '−') + P.money(Math.abs(d)) + '</span>' : '';
+      }
+      /* 没变就不划掉旧价，免得一行里两个一样的数字看着像出 bug */
+      function priceLine(label, a, b) {
+        return '<div class="ep-line"><span>' + label + '</span><span>' +
+          (a !== b ? '<i class="was">¥' + P.money(a) + '</i> ' : '') +
+          '<b>¥' + P.money(b) + '</b>' + deltaSpan(b - a) + '</span></div>';
+      }
+      lines.innerHTML =
+        priceLine('预估单价', r0.unit, r1.unit) +
+        priceLine('订单总价', r0.total, r1.total) +
+        (r0.leadTime !== r1.leadTime
+          ? '<div class="ep-line"><span>交期</span><span>' +
+            '<i class="was">' + esc(r0.leadTime) + '</i> <b>' + esc(r1.leadTime) + '</b></span></div>'
+          : '');
+    }
+    var list = $('epList');
+    if (list) {
+      list.innerHTML = n ? diff.map(function (d) {
+        return '<div class="ep-item"><em>' + esc(d.label) + '</em>' +
+          '<span class="from">' + esc(d.from) + '</span><i>→</i>' +
+          '<span class="to">' + esc(d.to) + '</span></div>';
+      }).join('') : '<div class="ep-empty">还没有改动，点左侧任意选项即可看到对比</div>';
+    }
+    paintEditNav(diff);
+    paintPanelFlags(diff);
+  }
+
   /* 进入改单：关掉报价单弹层，把配置/客户信息面板当成编辑器用。
-     顶部出现一条醒目的条，告诉你正在改哪张单、怎么退出。 */
+     顶部说明在改哪张单，导航条随时跳回要改的一节，底部编辑坞负责保存 / 还原 / 取消。 */
   function startEditing(rec) {
     if (!rec || !me) return;
+    /* 记下进改单前的页面配置 —— 取消时原样还回去 */
+    editBackup = { state: snapState(), lead: snapLead() };
+    var curView = document.body.dataset.view || 'config';
+    editReturnView = curView === 'config' ? 'config' : curView;
+
     editing = rec;
     Object.keys(P.DEFAULTS).forEach(function (k) {
       if (rec.cfg && rec.cfg[k] !== undefined && rec.cfg[k] !== null) state[k] = rec.cfg[k];
@@ -2002,29 +2931,95 @@
     };
     paintLead();
     sanitize();
-    sync();
+    /* 基线取「收拾干净后的原单」，否则不合法项被回退时会被算成改动 */
+    editBase = { state: snapState(), lead: snapLead() };
+    editNavPanel = '1';
 
-    var bar = $('editBar'), no = $('editNo');
-    if (no) no.textContent = rec.no;
-    if (bar) bar.hidden = false;
+    document.body.classList.add('editing-order');
     closeModal('quoteModal');
     setView('config');
-    if (bar) bar.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    document.body.classList.add('editing-order');
-    toast('正在修改 ' + rec.no + '，改完点顶部「保存修改」');
+    var bar = $('editBar'), no = $('editNo'), dock = $('editDock'), dno = $('dockNo');
+    if (no) no.textContent = rec.no;
+    if (dno) dno.textContent = rec.no;
+    if (bar) bar.hidden = false;
+    if ($('editNav')) $('editNav').hidden = false;
+    if (dock) dock.hidden = false;
+    /* 先露出来再量高度，否则 hidden 时 offsetHeight 是 0，吸顶与滚动定位会拿错值 */
+    buildEditNav();
+    paintEditUI();
+    sync();
+    window.scrollTo(0, 0);
+    toast('正在修改 ' + rec.no + '，改完点底部「保存修改」');
   }
 
   /* quiet=true 用于「打开另一张单」前顺手收尾，不要弹提示 */
   function stopEditing(quiet) {
     var had = !!editing;
     editing = null;
-    var bar = $('editBar');
-    if (bar) bar.hidden = true;
+    editBase = null;
+    editNavPanel = '';
+    ['editBar', 'editNav', 'editDock', 'editPanel'].forEach(function (id) {
+      var n = $(id);
+      if (!n) return;
+      if (id === 'editPanel') n.hidden = true; else n.hidden = true;
+    });
+    var nav = $('editNav');
+    if (nav) nav.innerHTML = '';
+    Array.prototype.forEach.call(document.querySelectorAll('.edit-flag'), function (f) {
+      f.parentNode.removeChild(f);
+    });
     document.body.classList.remove('editing-order');
     var btn = $('btnEditSave');
     if (btn) { btn.disabled = false; btn.textContent = '保存修改'; }
-    if (had && !quiet) toast('已退出改单，配置回到当前下单页');
+    var undo = $('btnEditUndo');
+    if (undo) undo.disabled = true;
+    var cnt = $('editChanged');
+    if (cnt) cnt.textContent = '0';
+    if (had && !quiet) toast('已退出改单');
     return had;
+  }
+
+  /* 取消改单：还原进改单前的页面配置，回到进来时的那一页 */
+  function cancelEditing() {
+    if (!editing) return;
+    var back = editBackup;
+    if (back) {
+      Object.keys(P.DEFAULTS).forEach(function (k) {
+        if (back.state[k] !== undefined) state[k] = back.state[k];
+      });
+      lead = {
+        company: back.lead.company || '', contact: back.lead.contact || '',
+        phone: back.lead.phone || '', im: back.lead.im || '',
+        email: back.lead.email || '', city: back.lead.city || '',
+        due: back.lead.due || '', memo: back.lead.memo || ''
+      };
+    }
+    editBackup = null;
+    stopEditing(true);
+    activeRecord = null;
+    paintLead();
+    sanitize();
+    sync();
+    setView(editReturnView || 'config');
+    toast('已取消修改，配置已还原');
+  }
+
+  /* 还原原单：把配置和客户信息都拉回这张单入库时的样子，取消改单但不退出 */
+  function undoEditing() {
+    if (!editing || !editBase) return;
+    Object.keys(P.DEFAULTS).forEach(function (k) {
+      if (editBase.state[k] !== undefined) state[k] = editBase.state[k];
+    });
+    lead = {
+      company: editBase.lead.company || '', contact: editBase.lead.contact || '',
+      phone: editBase.lead.phone || '', im: editBase.lead.im || '',
+      email: editBase.lead.email || '', city: editBase.lead.city || '',
+      due: editBase.lead.due || '', memo: editBase.lead.memo || ''
+    };
+    paintLead();
+    sanitize();
+    sync();
+    toast('已还原为原单配置');
   }
 
   function saveEditing() {
@@ -2066,6 +3061,7 @@
       applyFilters();
 
       editing = null;
+      stopEditing(true);
       var bar = $('editBar');
       if (bar) bar.hidden = true;
       document.body.classList.remove('editing-order');
@@ -2183,12 +3179,9 @@
     var bes = $('btnEditSave');
     if (bes) bes.addEventListener('click', saveEditing);
     var bec = $('btnEditCancel');
-    if (bec) bec.addEventListener('click', function () {
-      if (!editing) return;
-      stopEditing(false);
-      activeRecord = null;
-      setView('config');
-    });
+    if (bec) bec.addEventListener('click', cancelEditing);
+    var beu = $('btnEditUndo');
+    if (beu) beu.addEventListener('click', undoEditing);
 
     /* ---- 客户信息输入（两套面板共用） ---- */
     var LEAD_FIELDS = {
@@ -2208,6 +3201,7 @@
         lead[LEAD_FIELDS[id]] = node.value;
         node.closest('.field').classList.remove('err');
         paintLeadMini();
+        if (editing && typeof paintEditUI === 'function') paintEditUI();
       });
       /* 邮箱离开输入框时自动规整（去空格、全角＠→@、全角句点→.），
          用户不用自己发现哪里多打了个全角符号。 */
@@ -2330,8 +3324,25 @@
     Array.prototype.forEach.call(document.querySelectorAll('[data-close]'), function (n) {
       n.addEventListener('click', function () { closeModal('quoteModal'); });
     });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-detail-close]'), function (n) {
+      n.addEventListener('click', closeDetail);
+    });
+    $('detailPick').addEventListener('click', function () {
+      if (!detailCtx) return;
+      var meta = DETAIL_META[detailCtx.partKey];
+      if (!meta) return;
+      if (!P.byId(meta.list, detailCtx.id)) return;
+      if (P.reason(state.type, detailCtx.partKey, detailCtx.id, state)) return;
+      state[detailCtx.partKey] = detailCtx.id;
+      sanitize();
+      sync();
+      closeDetail();
+    });
     document.addEventListener('keydown', function (e) {
-      if (e.key === 'Escape') closeModal('quoteModal');
+      if (e.key === 'Escape') {
+        if ($('detailModal').classList.contains('open')) closeDetail();
+        else closeModal('quoteModal');
+      }
       if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
       if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
         var step = e.shiftKey ? 1000 : 100;
@@ -2352,6 +3363,7 @@
     $('p-tier').textContent = r.tier.label + ' · ' + (r.tier.f === 1 ? '标准价' : r.tier.tip);
     $('tierTag').textContent = r.tier.label + ' · ' + (r.tier.f === 1 ? '标准价' : r.tier.tip);
     $('p-lead').textContent = '交期 ' + r.leadTime;
+    if (editing && typeof paintEditUI === 'function') paintEditUI();
     saveLocal();
   }
 
@@ -2386,6 +3398,7 @@
     renderOrders();
     renderLeadHistory();
     refreshMathOnly();
+    refreshDetail();
   }
 
   function init() {

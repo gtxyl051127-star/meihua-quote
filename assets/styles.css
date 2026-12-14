@@ -396,6 +396,27 @@ body[data-role="admin"] #navConfig { display: none; }
   position: absolute; top: 9px; right: 10px;
   font-family: var(--mono); font-size: 11px; color: var(--ink-3);
 }
+/* 带「详情」入口的卡片：价格让出右上角，选中三角不再遮挡图标 */
+.opt.has-detail { padding-right: 30px; }
+.opt.has-detail .opt-price { right: 30px; }
+.opt.has-detail.active::after { display: none; }
+
+/* 右上角「i」详情入口：点它只开详情，不改变当前选项 */
+.opt-info {
+  position: absolute; top: 6px; right: 6px;
+  width: 18px; height: 18px; padding: 0; margin: 0;
+  display: grid; place-items: center;
+  border: 1px solid var(--line); border-radius: 999px;
+  background: #fff; color: var(--ink-3);
+  font: italic 700 10.5px/1 Georgia, "Times New Roman", serif;
+  cursor: pointer; z-index: 2;
+  transition: color .14s, border-color .14s, background .14s;
+}
+.opt-info:hover { color: var(--red); border-color: var(--red); background: var(--red-soft); }
+.opt.active .opt-info { color: #fff; background: var(--red); border-color: var(--red); }
+.opt-info:focus-visible, .opt:focus-visible { outline: 2px solid var(--red); outline-offset: 1px; }
+/* 不可选项也能点开详情看看为什么不适用，图标仍可点击 */
+.opt.disabled .opt-info { opacity: .7; }
 .opt .opt-price.pos { color: var(--amber); }
 .opt .opt-price.neg { color: var(--green); }
 .opt .opt-price.free { color: var(--ink-4); }
@@ -414,6 +435,50 @@ body[data-role="admin"] #navConfig { display: none; }
 }
 .opt.disabled { opacity: .48; cursor: not-allowed; background: #f7f6f3; }
 .opt.disabled .opt-name { text-decoration: line-through; text-decoration-color: var(--ink-4); }
+
+/* ------------------------------------------------------------ 材质详情弹层 */
+.detail-card { width: min(560px, calc(100% - 32px)); max-height: min(86vh, 760px); }
+.detail-card .modal-head { gap: 10px; }
+.detail-kicker { font-size: 11px; letter-spacing: .14em; color: var(--ink-4); font-family: var(--mono); }
+.detail-sheet { padding: 18px 26px 22px; overflow: auto; flex: 1; }
+.dt-head { display: flex; align-items: center; gap: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--line-2); }
+.dt-sw { width: 32px; height: 32px; border-radius: 7px; }
+.dt-name { font-size: 19px; font-weight: 700; letter-spacing: .04em; color: var(--ink); line-height: 1.3; }
+.dt-part { font-size: 11.5px; color: var(--ink-4); margin-top: 2px; font-family: var(--mono); }
+.dt-desc { font-size: 13px; color: var(--ink-2); line-height: 1.75; margin-top: 12px; }
+.dt-note {
+  font-size: 12px; color: var(--ink-3); line-height: 1.7; margin-top: 10px;
+  padding: 8px 12px; background: #faf8f4; border-left: 2px solid var(--line); border-radius: 0 6px 6px 0;
+}
+/* 示意图：左整体、右特写。都是现画的 SVG，缩放不失真 */
+.dt-fig { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px; }
+.dt-tile { margin: 0; }
+.dt-frame {
+  border: 1px solid var(--line); border-radius: 10px; overflow: hidden;
+  background: linear-gradient(180deg, #fdfcf9 0%, #f4f1ea 100%);
+  display: flex; align-items: center; justify-content: center;
+  padding: 8px 6px; min-height: 0;
+}
+.dt-frame svg { width: 100%; height: auto; display: block; }
+.dt-tile figcaption {
+  margin-top: 6px; font-size: 11px; color: var(--ink-4);
+  font-family: var(--mono); letter-spacing: .02em; text-align: center;
+}
+.art-umbrella { max-height: 208px; }
+.art-zoom { max-height: 208px; }
+@media (max-width: 520px) {
+  .dt-fig { grid-template-columns: 1fr; }
+  .art-umbrella, .art-zoom { max-height: 176px; }
+}
+
+.dt-rows { margin-top: 14px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.dt-row { display: flex; justify-content: space-between; gap: 16px; padding: 8px 16px; font-size: 12.5px; }
+.dt-row + .dt-row { border-top: 1px solid var(--line-2); }
+.dt-k { color: var(--ink-3); flex: none; }
+.dt-v { color: var(--ink); text-align: right; font-weight: 500; }
+.dt-warn { margin-top: 14px; font-size: 12px; color: #8a4b16; background: #fdf3e7; border-radius: 6px; padding: 8px 12px; line-height: 1.6; }
+.dt-ok { margin-top: 14px; font-size: 12px; color: #2f6b41; background: #eef7f0; border-radius: 6px; padding: 8px 12px; }
+.detail-card .modal-foot .btn[disabled] { opacity: .5; cursor: not-allowed; }
 
 /* 伞型卡片 */
 .opt.type-card { padding: 12px 13px 13px; }
@@ -451,6 +516,9 @@ body[data-role="admin"] #navConfig { display: none; }
   background: var(--ink); border-color: var(--ink); color: #fff;
 }
 .seg button:disabled { opacity: .42; cursor: not-allowed; text-decoration: line-through; }
+/* 分段控件也带「i」详情入口：文字让出右上角 */
+.seg button.has-detail { position: relative; padding-right: 26px; }
+.seg button.has-detail .opt-info { top: 50%; right: 5px; transform: translateY(-50%); width: 15px; height: 15px; font-size: 9.5px; }
 .seg-sep { width: 1px; background: var(--line); margin: 2px 4px; }
 
 .seg-preset { margin-top: 10px; }
@@ -694,29 +762,163 @@ body[data-role="admin"] #navConfig { display: none; }
 @media print { .done-bar { display: none !important; } }
 .sheet .cols { display: block; }
 
-/* 改单模式：顶部那条醒目提示 + 保存/取消 */
-.edit-bar {
-  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
-  /* #editBar 是 .layout 这个 grid 的直接子元素：必须横跨两列，否则会把 .config 顶到第二行、整列塌掉 */
+/* ==========================================================================
+ * 改单模式
+ *   抬头卡（不吸顶）  →  分区导航（吸顶，带深色红点显示哪节改过）
+ *   底部编辑坞（固定）→  右侧对比面板（原单 → 现在）
+ * ========================================================================== */
+
+/* 抬头卡：只说明在改哪张单。是 .layout 这个 grid 的直接子元素，必须横跨两列，
+   否则会把 .config 顶到第二行、左列整列塌掉。 */
+.edit-head {
   grid-column: 1 / -1;
-  gap: 10px 18px; margin: 0;
+  display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between;
+  gap: 12px 22px; margin: 0;
   background: linear-gradient(180deg, #fdf6f4, #fbf0ec);
   border: 1px solid #e8c9bf; border-left: 4px solid var(--red-deep);
-  border-radius: 10px; padding: 12px 16px;
+  border-radius: 10px; padding: 14px 18px;
   box-shadow: 0 1px 0 rgba(140, 40, 30, .04);
-  /* 顶栏是 sticky(top:0, z-index:40)，改单条要跟着贴在它下面，
-     否则往下滚以后「保存修改」会被顶栏盖住点不到 */
-  position: sticky; top: 70px; z-index: 30;
 }
-.edit-bar[hidden] { display: none; }
-.edit-bar-txt { display: flex; flex-direction: column; gap: 3px; min-width: 220px; flex: 1 1 320px; }
-.edit-bar-txt b { font-size: 13px; color: var(--red-deep); letter-spacing: .01em; }
-.edit-bar-txt b span { font-family: var(--mono); font-size: 12.5px; margin-left: 4px; }
-.edit-bar-txt span { font-size: 11.5px; color: #8a6a62; line-height: 1.5; }
-.edit-bar-acts { display: flex; gap: 8px; flex: 0 0 auto; }
-.edit-bar-acts .btn { min-width: 92px; }
-body.editing-order .panel[data-step="1"] { scroll-margin-top: 160px; }
-@media print { .edit-bar { display: none !important; } }
+.edit-head[hidden] { display: none; }
+.edit-head-main { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.edit-head-kicker {
+  font-size: 11px; letter-spacing: .16em; color: var(--red); font-weight: 600;
+}
+.edit-head-title { font-size: 16px; font-weight: 600; color: var(--red-deep); }
+.edit-head-title span { font-family: var(--mono); font-size: 14px; margin-left: 4px; }
+.edit-head-sub { font-size: 12px; color: #8a6a62; line-height: 1.5; }
+.edit-head-count {
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  min-width: 84px; padding: 6px 14px; border-radius: 10px;
+  background: #fff; border: 1px solid #eed8d1;
+}
+.edit-head-count b {
+  font-family: var(--mono); font-size: 22px; line-height: 1.1; color: var(--red-deep);
+}
+.edit-head-count span { font-size: 11px; color: var(--ink-3); }
+.edit-head-count.zero b { color: var(--ink-4); }
+
+/* 分区导航：吸在顶栏下方，随时跳回要改的那一节。
+   顶栏在手机端会换行变高，实际高度由 app.js 写进 --topbar-h，不然导航会被顶栏盖住。
+   用不换行横滚会让后面几节（联系信息）藏在滚动条外面，改单时看不到 —— 改成自动换行全部露出。 */
+.edit-nav {
+  position: sticky; top: var(--topbar-h, 62px); z-index: 30;
+  display: flex; flex-wrap: wrap; gap: 6px;
+  padding: 8px 10px;
+  background: rgba(250, 248, 244, .94);
+  backdrop-filter: saturate(160%) blur(10px);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: var(--shadow-s);
+  scrollbar-width: thin;
+}
+.edit-nav[hidden] { display: none; }
+.edit-nav-chip {
+  font: inherit; font-size: 12.5px; color: var(--ink-2);
+  background: #fff; border: 1px solid var(--line);
+  border-radius: 999px; padding: 5px 11px; cursor: pointer;
+  white-space: nowrap; display: inline-flex; align-items: center; gap: 6px;
+  transition: .15s;
+}
+.edit-nav-chip:hover { border-color: #cfc9bd; color: var(--red); }
+.edit-nav-chip .n { font-family: var(--mono); font-size: 10.5px; color: var(--ink-4); }
+.edit-nav-chip.current { border-color: var(--red); color: var(--red-deep); background: var(--red-soft); font-weight: 600; }
+.edit-nav-chip .dot { display: none; width: 6px; height: 6px; border-radius: 50%; background: var(--red); }
+.edit-nav-chip.dirty .dot { display: inline-block; }
+
+/* 面板标题上的「已改」徽标 */
+.edit-flag {
+  font-style: normal; font-size: 10.5px; font-weight: 600; letter-spacing: .04em;
+  color: #fff; background: var(--red); border-radius: 999px; padding: 1px 8px;
+  margin-left: 2px;
+}
+
+/* 滚动定位：给每个面板留出导航条与顶栏的高度，别把标题压在条子下面。
+   导航条会随文案换行变高，实际高度由 app.js 写进 --edit-nav-h。 */
+body.editing-order .panel { scroll-margin-top: calc(var(--topbar-h, 62px) + var(--edit-nav-h, 52px) + 10px); }
+body.editing-order .actions { display: none; }
+body.editing-order { padding-bottom: 96px; }
+/* 改单时首页那屏营销大图（416px）没有意义，白白把编辑器顶到屏幕外 */
+body.editing-order .hero { display: none; }
+/* 提示条会被底部编辑坞挡住，改单时抬高 */
+body.editing-order .toast { bottom: 120px; }
+
+/* 底部编辑坞：保存 / 还原 / 取消永远在手边 */
+.edit-dock {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 45;
+  background: rgba(255, 255, 255, .96);
+  backdrop-filter: saturate(160%) blur(12px);
+  border-top: 1px solid #e8c9bf;
+  box-shadow: 0 -6px 24px rgba(28, 31, 36, .08);
+}
+.edit-dock[hidden] { display: none; }
+.edit-dock-in {
+  width: min(1240px, calc(100% - 48px)); margin-inline: auto;
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: 10px 18px; padding: 12px 0;
+}
+.edit-dock-info { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.edit-dock-info b { font-size: 13px; color: var(--red-deep); }
+.edit-dock-info b span { font-family: var(--mono); font-size: 12.5px; margin-left: 4px; }
+.edit-dock-info em { font-size: 11.5px; color: #8a6a62; line-height: 1.5; }
+.edit-dock-acts { display: flex; gap: 8px; flex: 0 0 auto; }
+.edit-dock-acts .btn { min-width: 96px; }
+.edit-dock-acts .btn:disabled { opacity: .5; cursor: not-allowed; }
+
+/* 右侧改单对比面板 */
+.edit-panel { padding: 14px 20px; border-bottom: 1px solid var(--line-2); background: #fffbfa; }
+.edit-panel[hidden] { display: none; }
+.ep-head {
+  display: flex; align-items: baseline; justify-content: space-between;
+  font-size: 12px; color: var(--ink-3); margin-bottom: 8px;
+}
+.ep-head b { font-size: 12.5px; color: var(--red-deep); }
+.ep-lines { display: flex; flex-direction: column; gap: 3px; margin-bottom: 10px; }
+.ep-line {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 10px;
+  font-size: 12.5px; color: var(--ink-2);
+}
+.ep-line b { font-family: var(--mono); font-size: 12.5px; font-weight: 600; }
+.ep-line .was { color: var(--ink-4); text-decoration: line-through; font-family: var(--mono); font-weight: 400; }
+.ep-line .delta.up { color: var(--red); }
+.ep-line .delta.down { color: var(--green); }
+.ep-list { display: flex; flex-direction: column; gap: 4px; }
+.ep-item {
+  font-size: 12px; color: var(--ink-3); line-height: 1.5;
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 6px;
+}
+.ep-item em { color: var(--ink-2); font-weight: 600; }
+.ep-item .from { color: var(--ink-4); }
+.ep-item .to { color: var(--red-deep); font-weight: 600; }
+.ep-item i { font-style: normal; color: var(--ink-4); }
+.ep-empty { font-size: 12px; color: var(--ink-3); }
+
+@media (max-width: 720px) {
+  /* 手机上导航条改成一行横滑，不再换四行吃掉 160px 屏幕；当前一节自动滚到眼前 */
+  .edit-nav {
+    flex-wrap: nowrap; overflow-x: auto; padding: 7px 8px;
+    scrollbar-width: none; -webkit-overflow-scrolling: touch;
+  }
+  .edit-nav::-webkit-scrollbar { display: none; }
+  .edit-nav-chip { flex: none; padding: 5px 10px; font-size: 12px; }
+  .edit-head { padding: 10px 12px; gap: 8px 12px; }
+  .edit-head-title { font-size: 14px; }
+  .edit-head-sub { font-size: 11px; }
+  .edit-head-count { min-width: 64px; padding: 4px 10px; }
+  .edit-head-count b { font-size: 18px; }
+  .edit-dock-in { width: calc(100% - 24px); padding: 10px 0; }
+  .edit-dock-info { flex: 1 1 100%; }
+  .edit-dock-acts { flex: 1 1 100%; }
+  .edit-dock-acts .btn { flex: 1; min-width: 0; }
+  body.editing-order { padding-bottom: 150px; }
+  .edit-nav { top: var(--topbar-h, 150px); }
+  body.editing-order .panel { scroll-margin-top: calc(var(--topbar-h, 150px) + var(--edit-nav-h, 164px) + 8px); }
+}
+
+@media print {
+  .edit-head, .edit-nav, .edit-dock, .edit-panel, .edit-flag { display: none !important; }
+  body.editing-order { padding-bottom: 0; }
+}
 
 /* 报价单底部：修改记录（默认折叠） */
 .rev-box { margin-top: 14px; border-top: 1px dashed var(--line); padding-top: 10px; }

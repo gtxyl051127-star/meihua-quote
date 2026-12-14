@@ -360,19 +360,24 @@
 <!-- ===================== 主体：选配 + 报价 ===================== -->
 <main class="wrap layout screen-only view" id="config" data-view-block="config">
 
-  <!-- 改单模式：从报价单弹层点「修改这张单」后出现在这里 -->
-  <div class="edit-bar" id="editBar" hidden>
-    <div class="edit-bar-txt">
-      <b>正在修改报价单 <span id="editNo">—</span></b>
-      <span>改完点右侧「保存修改」。系统会记下这次改了哪几项、从什么变成什么，可在报价单里翻看。</span>
+  <!-- 改单模式抬头：只说明在改哪张单，不再吸顶（吸顶会压住第一个面板标题）。
+       保存 / 取消 / 还原 永远在屏幕底部那条编辑坞里。 -->
+  <div class="edit-head" id="editBar" hidden>
+    <div class="edit-head-main">
+      <div class="edit-head-kicker">改单模式</div>
+      <div class="edit-head-title">正在修改报价单 <span id="editNo">—</span></div>
+      <div class="edit-head-sub" id="editSub"></div>
     </div>
-    <div class="edit-bar-acts">
-      <button type="button" class="btn ghost" id="btnEditCancel">取消</button>
-      <button type="button" class="btn primary" id="btnEditSave">保存修改</button>
+    <div class="edit-head-count">
+      <b id="editChanged">0</b>
+      <span>项改动</span>
     </div>
   </div>
 
   <div class="config">
+
+    <!-- 改单分区导航：吸在顶栏下方，随时跳回要改的那一节，改过的那节带红点 -->
+    <div class="edit-nav" id="editNav" hidden></div>
 
     <section class="panel" data-step="1">
       <div class="panel-head">
@@ -674,6 +679,12 @@
         </div>
       </div>
 
+      <div class="edit-panel" id="editPanel" hidden>
+        <div class="ep-head"><b>改单对比</b><span>原单 → 现在</span></div>
+        <div class="ep-lines" id="epLines"></div>
+        <div class="ep-list" id="epList"></div>
+      </div>
+
       <div class="breakdown">
         <div class="bd"><span>配置合计</span><b id="p-material">¥0.00</b></div>
         <div class="bd"><span>数量系数</span><b id="p-fac">×1.00</b></div>
@@ -700,6 +711,20 @@
   </aside>
 </main>
 
+<!-- 改单底部编辑坞：保存 / 还原 / 取消永远在手边，滚动中也点得到 -->
+<div class="edit-dock" id="editDock" hidden>
+  <div class="edit-dock-in">
+    <div class="edit-dock-info">
+      <b>正在修改 <span id="dockNo">—</span></b>
+      <em id="dockSub">还没改动 · 选好要调整的项目后点「保存修改」</em>
+    </div>
+    <div class="edit-dock-acts">
+      <button type="button" class="btn ghost" id="btnEditUndo" disabled>还原原单</button>
+      <button type="button" class="btn ghost" id="btnEditCancel">取消</button>
+      <button type="button" class="btn primary" id="btnEditSave">保存修改</button>
+    </div>
+  </div>
+</div>
 <!-- ===================== 客户：我的报价单 ===================== -->
 <section class="wrap section screen-only view" id="mine" data-only="customer" data-view-block="mine">
   <div class="sec-head">
@@ -947,6 +972,22 @@
       <button class="btn ghost" id="btnPrint" hidden>打印 / 存为 PDF</button>
       <button class="btn primary" id="btnConfirm">确定下单</button>
       <button class="btn primary" id="btnCloseDone" hidden>关闭</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===================== 材质详情弹层 ===================== -->
+<div class="modal" id="detailModal" aria-hidden="true">
+  <div class="modal-mask" data-detail-close></div>
+  <div class="modal-card detail-card" role="dialog" aria-modal="true" aria-labelledby="detailTitle">
+    <div class="modal-head screen-only">
+      <span class="detail-kicker" id="detailKicker">材质详情</span>
+      <button class="modal-x" data-detail-close aria-label="关闭">×</button>
+    </div>
+    <div class="sheet detail-sheet" id="detailBody"><!-- JS 填充 --></div>
+    <div class="modal-foot screen-only">
+      <button class="btn ghost" data-detail-close>关闭</button>
+      <button class="btn primary" id="detailPick">选用此项</button>
     </div>
   </div>
 </div>
