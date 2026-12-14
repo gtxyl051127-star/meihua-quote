@@ -402,6 +402,17 @@ const MANUAL = {
   '需要设计': 'Design service',
   '需要打样': 'Pre-production sample',
   '报价人：': 'Quoted by: ',
+
+  /* 管理员改单（m12134） */
+  ' · 保存后自动刷新单据': ' · the quotation refreshes as soon as you save',
+  '管理员改单 · 归属业务员可在台账里调整':
+    'Editing as administrator · the owning sales rep can be adjusted in the ledger',
+  '修改': 'Edit',
+  '订单': 'order',
+  '全部订单可修改': 'all orders are editable',
+  '管理员视角 · 全部订单可修改': 'Administrator view · all orders are editable',
+  '所有客户与业务员的报价单都在这里，按下单日期归档。点开任意一张可以修改客户信息与配置，改完单据会自动刷新，每次改动都留痕。':
+    'Every customer and sales-rep quotation is here, archived by order date. Open any of them to change the customer details and configuration — the document refreshes as soon as you save, and every change is recorded.',
 };
 
 for (const k of Object.keys(MANUAL)) put(k, MANUAL[k], 'manual');

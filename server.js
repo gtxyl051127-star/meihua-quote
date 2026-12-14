@@ -746,7 +746,7 @@ async function handleApi(req, res, url) {
   }
 
   /* ---------- 改单 ----------
-     客户改自己的单、业务员改客户的单（管理员只读）。
+     客户改自己的单、业务员改客户的单、管理员也能改任意单。
      改完把「改了哪几项、从什么变成什么」追加一条到 quote_revisions，
      报价单上默认折叠，点「查看修改记录」展开。 */
   const FIELD_LABEL = {
@@ -801,7 +801,8 @@ async function handleApi(req, res, url) {
   if (idm && (m === 'PATCH' || m === 'PUT')) {
     const u = currentUser(req);
     if (!u) return fail(res, 401, '未登录');
-    if (u.role === 'admin') return fail(res, 403, '管理员账号只查看订单，改单请用业务员账号操作');
+    /* 管理员也能改单：改的是同一批字段，改动照样进 quote_revisions，
+       报价单上会写明「管理员」，谁改的一目了然。 */
     const b = await readBody(req);
     const row = db.prepare('SELECT * FROM quotes WHERE id = ?').get(Number(idm[1]));
     if (!row) return fail(res, 404, '报价单不存在');
@@ -879,10 +880,10 @@ async function handleApi(req, res, url) {
       changes.push({ f: '数量', from: String(row.qty), to: String(qty) });
     }
 
-    /* ---- 3. 状态与归属（只有业务员能推，客户不能自己把单标成「已成单」） ---- */
+    /* ---- 3. 状态与归属（业务员和管理员都能推；客户不能自己把单标成「已成单」） ---- */
     let status = row.status, action = row.action;
     let repId = row.rep_id, repName = row.rep_name, repCode = row.rep_code;
-    if (u.role === 'rep') {
+    if (u.role === 'rep' || u.role === 'admin') {
       const want = b.status && STATUSES.indexOf(b.status) >= 0 ? b.status : row.status;
       if (want !== row.status) {
         status = want;

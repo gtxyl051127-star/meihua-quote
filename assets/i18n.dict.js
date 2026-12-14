@@ -1,5 +1,5 @@
 /* 自动生成，勿手改 —— 源 data/dict_*.json + data/build_i18n.js
- * 条目：926　生成时间：2026-12-14T04:37:03.244Z
+ * 条目：932　生成时间：2026-12-14T08:17:54.675Z
  * 键按长度倒序，i18n.js 用单条正则做最长匹配替换。 */
 (function (root, dict) {
   if (typeof module === "object" && module.exports) module.exports = dict;
@@ -21,6 +21,7 @@
   "如果前端是部署在 GitHub Pages 上的，还要检查 assets/config.js 里的 apiBase 是否填对了后端地址。": "if the frontend is deployed on GitHub Pages, also check that apiBase in assets/config.js points at the right backend.",
   "<div class=\"nt\"><i>1</i>以上为工厂出厂参考价，含常规生产工艺，不含税费、运费与特殊包装运费。</div>": "<div class=\"nt\"><i>1</i>Prices above are factory ex-works reference prices including standard production processes, excluding taxes, freight and special packaging freight.</div>",
   "<div class=\"nt\"><i>4</i>印刷文件请提供 AI / PDF 矢量稿，字体需转曲，出血 3mm。</div>": "<div class=\"nt\"><i>4</i>Please provide print artwork as AI / PDF vector files with fonts outlined and 3mm bleed.</div>",
+  "所有客户与业务员的报价单都在这里，按下单日期归档。点开任意一张可以修改客户信息与配置，改完单据会自动刷新，每次改动都留痕。": "Every customer and sales-rep quotation is here, archived by order date. Open any of them to change the customer details and configuration — the document refreshes as soon as you save, and every change is recorded.",
   "<tr class=\"sum-row\"><td>建议单价</td><td></td><td class=\"num\">¥": "<tr class=\"sum-row\"><td>Suggested unit price</td><td></td><td class=\"num\">¥",
   "<div class=\"nt\"><i>2</i>低于各伞型起订量时按小批量系数计价，实际以正式合同为准。</div>": "<div class=\"nt\"><i>2</i>Orders below the minimum order quantity of each umbrella type are priced with a small-batch factor; the formal contract prevails.</div>",
   "<div class=\"nt\"><i>5</i>电镀色、布料色与潘通色存在工艺色差，以双方确认样品为准。</div>": "<div class=\"nt\"><i>5</i>Plating colors, fabric colors and Pantone colors may vary due to the process; the sample confirmed by both parties prevails.</div>",
@@ -147,6 +148,7 @@
   "业务员工号（4 位数字）<i>*</i>": "Sales rep staff ID (4 digits)<i>*</i>",
   "归属业务员：—（登录后自动带上本人工号）": "Assigned sales rep: — (your staff ID is added automatically once signed in)",
   "直杆伞可上到 12-16 骨，抗风更好。": "Straight umbrellas can go up to 12-16 ribs for better wind resistance.",
+  "管理员改单 · 归属业务员可在台账里调整": "Editing as administrator · the owning sales rep can be adjusted in the ledger",
   "该手机号还没有注册，请先点「注册新账号」": "This phone number is not registered yet — click \"Create account\" first",
   "请填写客户邮箱，报价单与后续跟进都会用到": "Please fill in the customer email — it is used for the quotation and for follow-up",
   "邮箱格式不对，请检查是否漏了 @ 或域名": "Invalid email format; please check whether the @ or the domain is missing",
@@ -203,6 +205,7 @@
   "弯钩 / 弯柄手柄只用于直杆伞": "J-hook / bent handles are straight umbrellas only",
   "木质 / 竹质杆只支持手动开收": "Wood / bamboo shafts support manual open/close only",
   "登录密码（新注册至少 6 位）": "Password (at least 6 characters for new sign-ups)",
+  "管理员视角 · 全部订单可修改": "Administrator view · all orders are editable",
   "网络较慢，正在重试连接服务器…": "The network is slow — retrying the connection…",
   "（深色布需白底打底 +1.5）": " (dark fabric needs white base +1.5)",
   "中高端定制主力，色彩饱和度高": "Mainstay of mid-to-high-end custom work, high color saturation",
@@ -234,6 +237,7 @@
   "适合做亚麻感 / 日系风格": "Good for linen-look / Japanese-style designs",
   "透明 / 镭射效果，需开模": "Clear / laser effect, needs a mold",
   "韧性强、抗风好，中高端标配": "Tough and wind-resistant, standard on mid-to-high-end",
+  " · 保存后自动刷新单据": " · the quotation refreshes as soon as you save",
   " · 报价单需要客户信息": " · a quotation needs customer information",
   " 份报价单 · 合计 ¥": " quotations · total ¥",
   " 支</td></tr>": " pcs</td></tr>",
@@ -261,7 +265,6 @@
   "1000-2999 支": "1000-2999 pcs",
   "210T 涤纶（加密）": "210T polyester (high-density)",
   "3000-9999 支": "3000-9999 pcs",
-  "九个部位，一处一处挑，": "Nine parts, one at a time, ",
   "内藏式短柄仅折叠伞可选": "Telescopic short handles are folding umbrellas only",
   "塑料珠（ABS/PP）": "Plastic tip (ABS/PP)",
   "复古手工感，直杆伞专用": "Vintage handmade feel, straight umbrellas only",
@@ -374,10 +377,10 @@
   "30-35 天": "30-35 days",
   "」不适用该工艺": "\" doesn't support this print method",
   "丝印（按色数）": "Screen print (per color)",
-  "价格跟着手指走": "the price follows your finger",
   "伞帽 / 伞珠": "Top cap / rib tip",
   "伞珠 / 伞帽": "Rib tip / top cap",
   "例如 1024": "e.g. 1024",
+  "全部订单可修改": "all orders are editable",
   "公司 / 单位": "Company / organization",
   "关于交期与打样": "Lead time & sampling",
   "关于伞型与机构": "Umbrella types & mechanisms",
@@ -399,6 +402,7 @@
   "注册并进入系统": "Create account and enter",
   "烫金 / 烫银": "Gold/silver foil",
   "热转印（全彩）": "Heat transfer (full color)",
+  "独属于你的浪漫": "a romance all your own",
   "用途 / 备注": "Use / notes",
   "请先登录再下单": "Please sign in before placing an order",
   "轻便，抗风较弱": "Light, weaker wind resistance",
@@ -424,6 +428,7 @@
   "」的历史信息": "\"",
   "」的起订量为": "\" has an MOQ of",
   "一、定制配置": "1. Custom configuration",
+  "一把定制伞，": "A custom umbrella, ",
   "三、订单金额": "3. Order amount",
   "下浮 12%": "12% discount",
   "业务员不存在": "This sales rep does not exist",
@@ -873,6 +878,7 @@
   "色数": "color count",
   "色）": " colors)",
   "藤编": "Rattan",
+  "订单": "order",
   "认领": "Claim",
   "说明": "Description",
   "起订": "MOQ",

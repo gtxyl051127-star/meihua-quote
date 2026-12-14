@@ -824,12 +824,16 @@
       n.textContent = '请先登录后再生成报价单';
     } else {
       n.className = 'lead-mini ok';
-      n.textContent = isRep()
-        ? '客户信息已就绪 · 归属业务员 ' + me.name + '（' + me.code + '）'
-        : '客户信息已就绪 · 报价单将存入「我的报价单」';
+      n.textContent = isAdmin()
+        ? '正在修改 ' + (editing ? editing.no : '订单') + ' · 保存后自动刷新单据'
+        : (isRep()
+          ? '客户信息已就绪 · 归属业务员 ' + me.name + '（' + me.code + '）'
+          : '客户信息已就绪 · 报价单将存入「我的报价单」');
     }
     var hint = $('repOwnerHint');
-    if (hint) hint.textContent = isRep() ? '归属业务员：' + me.name + '（工号 ' + me.code + '）' : '归属业务员：—';
+    if (hint) hint.textContent = isAdmin()
+      ? '管理员改单 · 归属业务员可在台账里调整'
+      : (isRep() ? '归属业务员：' + me.name + '（工号 ' + me.code + '）' : '归属业务员：—');
   }
 
   function blankLead() {
@@ -900,7 +904,9 @@
   }
 
   function viewAllowed(v) {
-    if (v === 'config') return !me || !isAdmin();      // 管理员不下单、不报价
+    /* 管理员平时不下单、不报价，但「改单」要借用下单页当编辑器，
+       所以改单态（editing 不为空）允许进 config。 */
+    if (v === 'config') return !me || !isAdmin() || !!editing;
     if (v === 'mine') return !!me && me.role === 'customer';
     if (v === 'ledger') return !!me && me.role === 'rep';
     if (v === 'orders' || v === 'staff') return isAdmin();
@@ -1008,7 +1014,10 @@
       ? r.oneTime.map(function (o) { return '<tr><td>' + o.name + '</td><td class="num">' + P.money(o.amount) + '</td></tr>'; }).join('')
       : '<tr><td>无</td><td class="num">0.00</td></tr>';
 
-    var owner = isRep() ? me.name + ' / ' + me.code : (me ? '客户自助报价' : '—');
+    /* 报价人：业务员自己出的单显示自己；管理员/客户看的是单据上记的归属人 */
+    var owner = (activeRecord && activeRecord.repName)
+      ? activeRecord.repName + ' / ' + (activeRecord.repCode || '')
+      : (isRep() ? me.name + ' / ' + me.code : (me ? '客户自助报价' : '—'));
     var theDate = activeRecord && activeRecord.orderDate
       ? fmtDay(activeRecord.orderDate)
       : new Date().toLocaleDateString('zh-CN');
@@ -1084,7 +1093,7 @@
         '</div>' +
       '</div>' +
       '<div class="stamp">' +
-        '<span>' + (isRep() ? '业务员：' + esc(me.name) + '（' + esc(me.code) + '）' : '客户确认：______________') + '</span>' +
+        '<span>' + (isRep() || isAdmin() ? '报价人：' + esc(owner) : '客户确认：______________') + '</span>' +
         '<span>客户确认：______________</span>' +
         '<span>日期：' + theDate + '</span>' +
       '</div>' +
@@ -1108,8 +1117,8 @@
     if (ba) ba.hidden = !isDraft;                    // 草稿：继续调整
     if (bp) bp.hidden = isDraft || justOrdered;      // 历史单据仍可打印 / 存 PDF
     if (bd) bd.hidden = isDraft;                     // 已落库：只留「关闭」
-    /* 历史单据：客户改自己的单、业务员改客户的单；管理员只读 */
-    if (be) be.hidden = isDraft || !me || isAdmin();
+    /* 历史单据：客户改自己的单、业务员改客户的单、管理员改任意单 */
+    if (be) be.hidden = isDraft || !me;
   }
 
   /* ===================================================================== */
@@ -1368,7 +1377,7 @@
     var lsc = $('ledgerScope');
     if (lsc) lsc.textContent = !has ? '全部客户与业务员的报价单'
       : (isRep() ? '业务员视角 · 可见全部客户与业务员的报价单'
-        : (isAdmin() ? '管理员视角 · 只读全部订单' : '客户视角 · 仅显示你自己的报价单'));
+        : (isAdmin() ? '管理员视角 · 全部订单可修改' : '客户视角 · 仅显示你自己的报价单'));
   }
 
   function logout() {
@@ -1488,6 +1497,8 @@
 
   /* 第一步：预览。只渲染、不落库，等用户点「确定下单」才写数据库。 */
   function previewQuote() {
+    /* 改单态下这个按钮就是「保存修改」，避免用户以为又要下一张新单 */
+    if (editing) { saveEditing(); return; }
     if (!me) { showGate('请先登录再生成报价单'); return; }
     var miss = missingLead();
     if (miss.length) {
@@ -1733,7 +1744,7 @@
   }
 
   /* ===================================================================== */
-  /* 管理员：全部订单（只读）                                              */
+  /* 管理员：全部订单（可查看、可改单）                                    */
   /* ===================================================================== */
   function renderOrders() {
     var body = $('aoBody');
@@ -1773,7 +1784,12 @@
       var bCopy = el('button', '', '复制');
       bCopy.type = 'button';
       bCopy.addEventListener('click', function () { copyLead(rec); });
+      /* 管理员也能改单：直接从这里进编辑器，省得先打开再点「修改这张单」 */
+      var bEdit = el('button', '', '修改');
+      bEdit.type = 'button';
+      bEdit.addEventListener('click', function () { startEditing(rec); });
       ops.appendChild(bOpen);
+      ops.appendChild(bEdit);
       ops.appendChild(bCopy);
       tdOps.appendChild(ops);
 
@@ -1974,7 +1990,7 @@
   /* 进入改单：关掉报价单弹层，把配置/客户信息面板当成编辑器用。
      顶部出现一条醒目的条，告诉你正在改哪张单、怎么退出。 */
   function startEditing(rec) {
-    if (!rec || !me || isAdmin()) return;
+    if (!rec || !me) return;
     editing = rec;
     Object.keys(P.DEFAULTS).forEach(function (k) {
       if (rec.cfg && rec.cfg[k] !== undefined && rec.cfg[k] !== null) state[k] = rec.cfg[k];
@@ -2054,6 +2070,8 @@
       if (bar) bar.hidden = true;
       document.body.classList.remove('editing-order');
       if (btn) { btn.disabled = false; btn.textContent = '保存修改'; }
+      /* 管理员改完回到「全部订单」：弹层后面别停在下单页，关掉就是刷新过的台账 */
+      if (isAdmin()) setView('orders');
 
       /* 自动刷新展示：直接把刚存的这张单重新打开在报价单里 */
       activeRecord = fresh;
