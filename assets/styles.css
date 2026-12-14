@@ -694,6 +694,61 @@ body[data-role="admin"] #navConfig { display: none; }
 @media print { .done-bar { display: none !important; } }
 .sheet .cols { display: block; }
 
+/* 改单模式：顶部那条醒目提示 + 保存/取消 */
+.edit-bar {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: 10px 18px; margin: 0 0 18px;
+  background: linear-gradient(180deg, #fdf6f4, #fbf0ec);
+  border: 1px solid #e8c9bf; border-left: 4px solid var(--red-deep);
+  border-radius: 10px; padding: 12px 16px;
+  box-shadow: 0 1px 0 rgba(140, 40, 30, .04);
+}
+.edit-bar[hidden] { display: none; }
+.edit-bar-txt { display: flex; flex-direction: column; gap: 3px; min-width: 220px; flex: 1 1 320px; }
+.edit-bar-txt b { font-size: 13px; color: var(--red-deep); letter-spacing: .01em; }
+.edit-bar-txt b span { font-family: var(--mono); font-size: 12.5px; margin-left: 4px; }
+.edit-bar-txt span { font-size: 11.5px; color: #8a6a62; line-height: 1.5; }
+.edit-bar-acts { display: flex; gap: 8px; flex: 0 0 auto; }
+.edit-bar-acts .btn { min-width: 92px; }
+body.editing-order .panel[data-step="1"] { scroll-margin-top: 72px; }
+@media print { .edit-bar { display: none !important; } }
+
+/* 报价单底部：修改记录（默认折叠） */
+.rev-box { margin-top: 14px; border-top: 1px dashed var(--line); padding-top: 10px; }
+.rev-toggle {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px;
+  width: 100%; text-align: left; cursor: pointer; background: none; border: 0;
+  padding: 6px 8px; border-radius: 7px; color: var(--ink-3);
+  font-family: inherit;
+}
+.rev-toggle:hover { background: #faf8f5; }
+.rev-toggle b { font-size: 11.5px; color: var(--ink-2); font-weight: 600; }
+.rev-toggle span { font-size: 10.5px; color: var(--ink-4); }
+.rev-body { margin-top: 8px; display: flex; flex-direction: column; gap: 9px; }
+.rev-body[hidden] { display: none; }
+.rev-item {
+  border: 1px solid var(--line); border-radius: 8px; padding: 8px 11px;
+  background: #fcfbf9; break-inside: avoid;
+}
+.rev-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.rev-head b { font-family: var(--mono); font-size: 11px; color: var(--ink-2); font-weight: 600; }
+.rev-head span { font-size: 10.5px; color: var(--ink-4); }
+.rev-list { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 3px; }
+.rev-list li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 5px; font-size: 11px; }
+.rev-list em { font-style: normal; color: var(--ink-3); min-width: 62px; }
+.rev-list .rv-from { color: var(--ink-4); text-decoration: line-through; text-decoration-color: #d9c8c2; }
+.rev-list i { font-style: normal; color: #b9aca6; }
+.rev-list .rv-to { color: var(--ink); font-weight: 600; }
+@media print { .rev-box { display: none !important; } }
+
+/* 台账「下单时间」格里的修改次数小签：只提示，不抢眼 */
+.rev-tag {
+  display: inline-block; margin-top: 2px; padding: 0 6px;
+  font-size: 10px; line-height: 16px; border-radius: 8px;
+  color: #8a6a4a; background: #f6efe6; border: 1px solid #e7dccc;
+  white-space: nowrap;
+}
+
 /* ------------------------------------------------------------- 报价单 · 客户信息 */
 .sheet .party { margin-top: 14px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
 .sheet .party-title {

@@ -75,6 +75,12 @@
   var justOrdered = false;       // 刚下单成功：展示「关闭」而非导出 PDF
   var quoteNo = 'MH—';
 
+  /* 改单模式：从报价单点「修改这张单」进来，结账面板变成编辑面板。
+     保存前把改动项列出来给人确认，保存后立刻用返回的 quote 刷新页面。 */
+  var editing = null;            // 正在修改的那条记录（null = 正常下单）
+  var sheetRevs = [];            // 当前展示的报价单的修改记录
+  var revOpen = false;           // 修改记录是否展开
+
   function isRep() { return !!me && me.role === 'rep'; }
   function isAdmin() { return !!me && me.role === 'admin'; }
   function isStaff() { return isRep() || isAdmin(); }   // 能看全量单据的账号
@@ -508,6 +514,14 @@
   }
 
   function sanitize() {
+    /* 伞型是其余所有项的父级：万一某个 id 不在目录里（老单据、手改过的 cfg），
+       先把它收回一个真实存在的伞型，否则后面的卡片一张都点不亮。 */
+    var typeOk = false;
+    for (var ti = 0; ti < C.TYPES.length; ti++) {
+      if (C.TYPES[ti].id === state.type) { typeOk = true; break; }
+    }
+    if (!typeOk) state.type = C.TYPES[0].id;
+
     var map = {
       fabric: C.FABRICS, print: C.PRINTS, ribs: C.RIBS, ribcount: C.RIBCOUNTS,
       shaft: C.SHAFTS, finish: C.FINISHES, handle: C.HANDLES, handleshape: C.HANDLESHAPES,
@@ -707,6 +721,27 @@
     var d = new Date(ts);
     if (isNaN(d)) return '—';
     return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+  }
+  /* 精确到分秒：修改记录要能分辨「同一次进来点了两回」和「隔了三天改的」 */
+  function fmtFull(ts) {
+    var d = new Date(ts);
+    if (isNaN(d)) return '—';
+    var en = window.I18N && window.I18N.lang === 'en';
+    return (en
+      ? (d.getMonth() + 1) + '/' + d.getDate() + '/' + d.getFullYear()
+      : d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate())) +
+      ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes()) + ':' + pad2(d.getSeconds());
+  }
+  /* 下单时间：中文「2026-12-14 11:42」，英文「12/14/2026 11:42」 */
+  function fmtStamp(ts, withSec) {
+    var d = new Date(ts);
+    if (isNaN(d)) return '—';
+    var en = window.I18N && window.I18N.lang === 'en';
+    var day = en
+      ? (d.getMonth() + 1) + '/' + d.getDate() + '/' + d.getFullYear()
+      : d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
+    return day + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes()) +
+      (withSec ? ':' + pad2(d.getSeconds()) : '');
   }
   function fmtDay(d) { return String(d || '').replace(/-/g, '/'); }
 
@@ -908,6 +943,38 @@
   /* ===================================================================== */
   /* 报价单文档                                                            */
   /* ===================================================================== */
+  /* 修改记录：默认只有一行小字「这张单修改过 N 次」，点开才逐条列出。
+     需求是「可隐藏，需要查看可以点击查看」，所以不加 aria-expanded 之外的习惯，
+     用原生 <details> 会跟打印样式打架，这里自己控制 hidden。 */
+  function revPanelHtml() {
+    if (!activeRecord || !sheetRevs.length) return '';
+    var rows = sheetRevs.map(function (rv) {
+      var who = rv.role === 'rep'
+        ? (rv.name || '业务员') + (rv.code ? '（' + rv.code + '）' : '')
+        : rv.role === 'admin' ? '管理员' : (rv.name || '客户');
+      var n = (rv.changes || []).length;
+      var items = (rv.changes || []).map(function (c) {
+        return '<li><em>' + esc(c.f) + '</em>' +
+          '<span class="rv-from">' + esc(c.from || '（空）') + '</span>' +
+          '<i>→</i><span class="rv-to">' + esc(c.to || '（空）') + '</span></li>';
+      }).join('');
+      return '<div class="rev-item">' +
+        '<div class="rev-head"><b>' + esc(fmtFull(rv.ts)) + '</b>' +
+        /* 单复数分开写：英文里 "changed 1 items" 一眼就露馅 */
+        '<span>' + esc(who) + ' · ' +
+          (n === 1 ? T('改了 1 项') : T('改了 ') + n + T(' 项')) + '</span></div>' +
+        '<ul class="rev-list">' + items + '</ul>' +
+      '</div>';
+    }).join('');
+    return '<div class="rev-box screen-only">' +
+      '<button type="button" class="rev-toggle" id="revToggle">' +
+        '<b>修改记录：这张报价单改过 ' + sheetRevs.length + ' 次</b>' +
+        '<span>' + (revOpen ? '收起' : '点开查看每次改了哪几项') + '</span>' +
+      '</button>' +
+      '<div class="rev-body" id="revBody"' + (revOpen ? '' : ' hidden') + '>' + rows + '</div>' +
+    '</div>';
+  }
+
   function renderSheet(r) {
     var party =
       '<div class="party">' +
@@ -946,6 +1013,12 @@
       ? fmtDay(activeRecord.orderDate)
       : new Date().toLocaleDateString('zh-CN');
     var isDraft = !activeRecord;
+    /* 下单时间精确到分：单据归档在日期上，但客户和业务员对账时要看到几点下的 */
+    var stampLine = activeRecord
+      ? '下单时间：' + fmtStamp(activeRecord.ts, false) + '<br>' +
+        (activeRecord.updatedAt && activeRecord.updatedAt !== activeRecord.ts
+          ? '最近更新：' + fmtStamp(activeRecord.updatedAt, false) + '<br>' : '')
+      : '';
 
     var html =
       (isDraft
@@ -969,6 +1042,7 @@
         '<div class="doc-meta">' +
           '报价编号：' + (isDraft ? '下单后生成' : quoteNo) + '<br>' +
           '出具日期：' + theDate + '<br>' +
+          stampLine +
           (isRep() ? '业务员：' : '报价人：') + esc(owner) + '<br>' +
           '货币单位：人民币元（未税）' +
         '</div>' +
@@ -1013,15 +1087,29 @@
         '<span>' + (isRep() ? '业务员：' + esc(me.name) + '（' + esc(me.code) + '）' : '客户确认：______________') + '</span>' +
         '<span>客户确认：______________</span>' +
         '<span>日期：' + theDate + '</span>' +
-      '</div>';
+      '</div>' +
+      revPanelHtml();
 
     $('sheetBody').innerHTML = html;
 
-    var bc = $('btnConfirm'), bp = $('btnPrint'), bd = $('btnCloseDone'), ba = $('btnBackAdjust');
+    /* 修改记录的展开/收起：只换 hidden，不整张单重绘，免得把滚动位置抖掉 */
+    var tg = $('revToggle');
+    if (tg) tg.addEventListener('click', function () {
+      revOpen = !revOpen;
+      var b = $('revBody');
+      if (b) b.hidden = !revOpen;
+      var hint = tg.querySelector('span');
+      if (hint) hint.textContent = revOpen ? '收起' : '点开查看每次改了哪几项';
+    });
+
+    var bc = $('btnConfirm'), bp = $('btnPrint'), bd = $('btnCloseDone'), ba = $('btnBackAdjust'),
+        be = $('btnEditOrder');
     if (bc) bc.hidden = !isDraft;                    // 草稿：确定下单
     if (ba) ba.hidden = !isDraft;                    // 草稿：继续调整
     if (bp) bp.hidden = isDraft || justOrdered;      // 历史单据仍可打印 / 存 PDF
     if (bd) bd.hidden = isDraft;                     // 已落库：只留「关闭」
+    /* 历史单据：客户改自己的单、业务员改客户的单；管理员只读 */
+    if (be) be.hidden = isDraft || !me || isAdmin();
   }
 
   /* ===================================================================== */
@@ -1233,8 +1321,12 @@
     if (isAdmin()) jobs.push(refreshStaff());
     return Promise.all(jobs).then(function () {
       if (!hadBoot) renderLeadHistory();
-      toast(created ? '账号已开通，' + (isRep() ? '开始接单吧' : '开始选配吧')
-        : (isAdmin() ? '欢迎回来，' + me.name + '（管理员）' : '欢迎回来，' + me.name));
+      /* 文案整句先拼好再过 T()：分片翻会把「（管理员）」括号里那半句漏掉 */
+      toast(created
+        ? T('账号已开通，') + T(isRep() ? '开始接单吧' : '开始选配吧')
+        : (isAdmin()
+          ? T('欢迎回来，') + me.name + T('（管理员）')
+          : T('欢迎回来，') + me.name));
     });
   }
 
@@ -1595,8 +1687,14 @@
       });
       tdStatus.appendChild(sel);
 
+      /* 下单时间那一格顺手带上「改过 N 次」，业务员扫一眼就知道哪张单反复改过 */
+      var nRev = Number(rec.revCount) || 0;
       var tdTime = el('td', 'tm col-tm',
-        fmtDate(rec.ts) + '<br><span class="muted">' + esc(rec.action || '') + '</span>');
+        fmtDate(rec.ts) + '<br><span class="muted">' + esc(rec.action || '') + '</span>' +
+        (nRev
+          ? '<br><span class="rev-tag" title="' + esc(T('这张单改过 ') + nRev + T(' 次，点开可看每次改了什么')) + '">' +
+            esc(nRev === 1 ? T('改过 1 次') : T('改过 ') + nRev + T(' 次')) + '</span>'
+          : ''));
 
       var tdOps = el('td', 'ops-cell');
       var ops = el('div', 'ops');
@@ -1834,6 +1932,7 @@
   }
 
   function openRecord(rec) {
+    stopEditing(true);
     Object.keys(P.DEFAULTS).forEach(function (k) {
       if (rec.cfg && rec.cfg[k] !== undefined && rec.cfg[k] !== null) state[k] = rec.cfg[k];
     });
@@ -1847,8 +1946,136 @@
     quoteNo = rec.no;
     activeRecord = rec;
     justOrdered = false;
+    revOpen = false;
+    /* 列表里可能没带全修改记录（台账只带回条数），打开时按需补一次 */
+    sheetRevs = rec.revisions || [];
     renderSheet(P.quote(state));
     openSheetModal();
+    if (!sheetRevs.length && rec.revCount) loadRevisions(rec.id);
+  }
+
+  /* ===================================================================== */
+  /* 改单                                                                  */
+  /* ===================================================================== */
+  function loadRevisions(id) {
+    return api('/quotes/' + id + '/revisions').then(function (j) {
+      sheetRevs = j.revisions || [];
+      var live = findRecord(id);
+      if (live) { live.revisions = sheetRevs; live.revCount = sheetRevs.length; }
+      if (activeRecord && activeRecord.id === id) renderSheet(P.quote(state));
+    }).catch(function () { /* 记录拉不到不影响单据本身 */ });
+  }
+
+  function findRecord(id) {
+    for (var i = 0; i < allRecords.length; i++) if (allRecords[i].id === id) return allRecords[i];
+    return null;
+  }
+
+  /* 进入改单：关掉报价单弹层，把配置/客户信息面板当成编辑器用。
+     顶部出现一条醒目的条，告诉你正在改哪张单、怎么退出。 */
+  function startEditing(rec) {
+    if (!rec || !me || isAdmin()) return;
+    editing = rec;
+    Object.keys(P.DEFAULTS).forEach(function (k) {
+      if (rec.cfg && rec.cfg[k] !== undefined && rec.cfg[k] !== null) state[k] = rec.cfg[k];
+    });
+    state.qty = Number(rec.qty) || state.qty;
+    lead = {
+      company: rec.company || '', contact: rec.contact || '', phone: rec.phone || '',
+      im: rec.im || '', email: rec.email || '', city: rec.city || '', due: rec.due || '', memo: rec.memo || ''
+    };
+    paintLead();
+    sanitize();
+    sync();
+
+    var bar = $('editBar'), no = $('editNo');
+    if (no) no.textContent = rec.no;
+    if (bar) bar.hidden = false;
+    closeModal('quoteModal');
+    setView('config');
+    if (bar) bar.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    document.body.classList.add('editing-order');
+    toast('正在修改 ' + rec.no + '，改完点顶部「保存修改」');
+  }
+
+  /* quiet=true 用于「打开另一张单」前顺手收尾，不要弹提示 */
+  function stopEditing(quiet) {
+    var had = !!editing;
+    editing = null;
+    var bar = $('editBar');
+    if (bar) bar.hidden = true;
+    document.body.classList.remove('editing-order');
+    var btn = $('btnEditSave');
+    if (btn) { btn.disabled = false; btn.textContent = '保存修改'; }
+    if (had && !quiet) toast('已退出改单，配置回到当前下单页');
+    return had;
+  }
+
+  function saveEditing() {
+    if (!editing) return;
+    var miss = missingLead();
+    if (miss.length) {
+      toast(miss.indexOf('正确的邮箱') >= 0
+        ? '邮箱格式不对，请检查是否漏了 @ 或域名，例如 123456@qq.com、li@company.com.cn'
+        : '请先填写' + miss.join('、'));
+      return;
+    }
+    var btn = $('btnEditSave');
+    if (btn && btn.disabled) return;
+    if (btn) { btn.disabled = true; btn.textContent = '正在保存…'; }
+
+    var rec = editing;
+    var r = P.quote(state);
+    api('/quotes/' + rec.id, {
+      method: 'PATCH',
+      body: {
+        company: lead.company, contact: lead.contact, phone: lead.phone,
+        im: lead.im, email: lead.email, city: lead.city, due: lead.due, memo: lead.memo,
+        cfg: state, qty: r.qty
+      }
+    }).then(function (j) {
+      var fresh = j.quote;
+      /* 用服务端回的那条覆盖本地列表里的旧值，再把页面刷成新价 */
+      var idx = allRecords.indexOf(rec);
+      if (idx < 0) idx = allRecords.indexOf(findRecord(rec.id));
+      if (idx >= 0) allRecords[idx] = fresh;
+      else allRecords.unshift(fresh);
+
+      var before = rec.status;
+      if (before !== fresh.status) {
+        if (stats[before] > 0) stats[before] -= 1;
+        stats[fresh.status] = (stats[fresh.status] || 0) + 1;
+        paintStats();
+      }
+      applyFilters();
+
+      editing = null;
+      var bar = $('editBar');
+      if (bar) bar.hidden = true;
+      document.body.classList.remove('editing-order');
+      if (btn) { btn.disabled = false; btn.textContent = '保存修改'; }
+
+      /* 自动刷新展示：直接把刚存的这张单重新打开在报价单里 */
+      activeRecord = fresh;
+      quoteNo = fresh.no;
+      justOrdered = false;
+      revOpen = false;
+      sheetRevs = j.revisions || [];
+      renderSheet(P.quote(state));
+      openSheetModal();
+
+      var nCh = Number(j.changed) || 0;
+      if (nCh) {
+        toast(nCh === 1
+          ? '已保存 1 处修改，' + fresh.no + ' 已更新'
+          : '已保存 ' + nCh + ' 处修改，' + fresh.no + ' 已更新');
+      } else toast('内容没有变化，' + fresh.no + ' 保持原样');
+    }).catch(function (e) {
+      if (e.status === 401) { showGate('登录已过期，请重新登录'); return; }
+      toast('保存失败：' + e.message);
+    }).then(function () {
+      if (btn) { btn.disabled = false; btn.textContent = '保存修改'; }
+    });
   }
 
   /* ===================================================================== */
@@ -1928,6 +2155,22 @@
     $('btnPrint').addEventListener('click', function () { window.print(); });
     var bcd = $('btnCloseDone');
     if (bcd) bcd.addEventListener('click', function () { closeModal('quoteModal'); });
+
+    /* ---- 改单 ---- */
+    var beo = $('btnEditOrder');
+    if (beo) beo.addEventListener('click', function () {
+      if (!activeRecord) return;
+      startEditing(activeRecord);
+    });
+    var bes = $('btnEditSave');
+    if (bes) bes.addEventListener('click', saveEditing);
+    var bec = $('btnEditCancel');
+    if (bec) bec.addEventListener('click', function () {
+      if (!editing) return;
+      stopEditing(false);
+      activeRecord = null;
+      setView('config');
+    });
 
     /* ---- 客户信息输入（两套面板共用） ---- */
     var LEAD_FIELDS = {

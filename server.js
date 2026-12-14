@@ -20,6 +20,9 @@ const path = require('node:path');
 const zlib = require('node:zlib');
 const crypto = require('node:crypto');
 const { DatabaseSync } = require('node:sqlite');
+/* 报价计算复用前端同一份 pricing.js：改单时由服务端重算单价与总价，
+   避免客户端传什么就存什么。它同时支持 window 与 CommonJS 导出。 */
+const P = require('./assets/pricing.js');
 
 const ROOT = __dirname;
 const PORT = Number(process.env.PORT || 8080);
@@ -131,6 +134,22 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS ix_quote_cust  ON quotes(customer_id);
   CREATE INDEX IF NOT EXISTS ix_quote_rep   ON quotes(rep_id);
   CREATE INDEX IF NOT EXISTS ix_quote_state ON quotes(status);
+
+  /* 修改留痕：客户改自己的单、业务员改客户的单，每次保存都追加一条。
+     只增不改，前端默认折叠，点「查看修改记录」才展开。
+     changes 存 JSON 数组：[{f:'联系电话',from:'…',to:'…'}, …] */
+  CREATE TABLE IF NOT EXISTS quote_revisions (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    quote_id    INTEGER NOT NULL,
+    at          TEXT NOT NULL,          -- ISO 时间（UTC）
+    actor_role  TEXT,                   -- customer | rep | admin
+    actor_id    INTEGER,
+    actor_name  TEXT,
+    actor_code  TEXT,
+    changes     TEXT NOT NULL,
+    n           INTEGER NOT NULL DEFAULT 0
+  );
+  CREATE INDEX IF NOT EXISTS ix_rev_quote ON quote_revisions(quote_id);
 `);
 
 /* 轻量迁移：老库补 email 列（客户下单邮箱，必填） */
@@ -318,11 +337,13 @@ function nextQuoteNo(orderDate) {
   return head + seq;
 }
 
-function shapeQuote(row) {
+function shapeQuote(row, extra) {
   if (!row) return null;
   let cfg = null;
   try { cfg = row.cfg ? JSON.parse(row.cfg) : null; } catch (e) { cfg = null; }
-  return {
+  /* 出口也收敛一次：早期写坏的 cfg（目录里没有的 id）不能让前端面板失选 */
+  if (cfg) cfg = cleanCfg(cfg);
+  const out = {
     id: row.id, no: row.no,
     orderDate: row.order_date, ts: row.created_at, updatedAt: row.updated_at,
     customerId: row.customer_id,
@@ -333,6 +354,64 @@ function shapeQuote(row) {
     qty: row.qty, unit: row.unit, total: row.total,
     status: row.status, action: row.action
   };
+  if (extra && extra.revCount != null) out.revCount = extra.revCount;
+  return out;
+}
+
+/* 批量取「修改次数」，一次查询带过整页订单。
+   逐条 SELECT COUNT(*) 在隧道上会让首屏多花一秒多。 */
+function revCounts(ids) {
+  const out = {};
+  if (!ids || !ids.length) return out;
+  const ph = ids.map(() => '?').join(',');
+  const rows = db.prepare(
+    `SELECT quote_id, COUNT(*) AS c FROM quote_revisions
+      WHERE quote_id IN (${ph}) GROUP BY quote_id`
+  ).all(...ids);
+  rows.forEach((r) => { out[r.quote_id] = r.c; });
+  return out;
+}
+
+/* 一条订单的全部修改记录，按时间正序（最早在上，方便从头读） */
+function loadRevisions(quoteId) {
+  return db.prepare(
+    `SELECT * FROM quote_revisions WHERE quote_id = ? ORDER BY id ASC`
+  ).all(quoteId).map((r) => {
+    let ch = [];
+    try { ch = JSON.parse(r.changes) || []; } catch (e) { ch = []; }
+    return {
+      id: r.id, at: r.at,
+      role: r.actor_role, name: r.actor_name, code: r.actor_code,
+      n: r.n, changes: ch
+    };
+  });
+}
+
+/* 把前端报上来的配置洗成「目录里真有的值」，再写库。
+   曾经在库里留下过不存在的伞型 id：算价会自动回落到目录第一项，
+   但改单时面板是按 id 比对选中态的，7 张伞型卡一张都不亮，
+   看着像页面坏了。所以在写库前就收敛掉。 */
+const CFG_CATALOG = {
+  type: P.CATALOG.TYPES, fabric: P.CATALOG.FABRICS, print: P.CATALOG.PRINTS,
+  ribs: P.CATALOG.RIBS, ribcount: P.CATALOG.RIBCOUNTS, shaft: P.CATALOG.SHAFTS,
+  finish: P.CATALOG.FINISHES, handle: P.CATALOG.HANDLES,
+  handleshape: P.CATALOG.HANDLESHAPES, tip: P.CATALOG.TIPS,
+  tipshape: P.CATALOG.TIPSHAPES, opening: P.CATALOG.OPENINGS,
+  strap: P.CATALOG.STRAPS, label: P.CATALOG.LABELS, pack: P.CATALOG.PACKS
+};
+function cleanCfg(raw) {
+  const cfg = Object.assign({}, P.DEFAULTS, (raw && typeof raw === 'object') ? raw : {});
+  Object.keys(CFG_CATALOG).forEach((k) => {
+    const list = CFG_CATALOG[k];
+    if (list.some((it) => it.id === cfg[k])) return;
+    /* 认不出来先退回这一项自己的默认值，默认值也不在目录里才取第一项 */
+    cfg[k] = list.some((it) => it.id === P.DEFAULTS[k]) ? P.DEFAULTS[k] : list[0].id;
+  });
+  ['rush', 'needDesign', 'needSample'].forEach((k) => { cfg[k] = !!cfg[k]; });
+  cfg.printColors = Math.min(6, Math.max(1, Math.round(Number(cfg.printColors) || 1)));
+  cfg.printSides = Number(cfg.printSides) === 2 ? 2 : 1;
+  cfg.qty = Math.max(1, Math.round(Number(cfg.qty) || 1));
+  return cfg;
 }
 
 /* 一次把「登录 / 恢复会话」需要的订单数据全打包。
@@ -342,10 +421,12 @@ function bootPayload(u) {
   const where = [];
   const args = [];
   if (u.role === 'customer') { where.push('customer_id = ?'); args.push(u.id); }
-  const items = db.prepare(
+  const raw = db.prepare(
     `SELECT * FROM quotes ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
      ORDER BY order_date DESC, id DESC LIMIT 500`
-  ).all(...args).map(shapeQuote);
+  ).all(...args);
+  const rc = revCounts(raw.map((r) => r.id));
+  const items = raw.map((r) => shapeQuote(r, { revCount: rc[r.id] || 0 }));
 
   const stat = db.prepare(
     `SELECT status, COUNT(*) AS c FROM quotes ${u.role === 'customer' ? 'WHERE customer_id = ?' : ''} GROUP BY status`
@@ -574,7 +655,9 @@ async function handleApi(req, res, url) {
 
     const sql = `SELECT * FROM quotes ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
                  ORDER BY order_date DESC, id DESC LIMIT 500`;
-    const items = db.prepare(sql).all(...args).map(shapeQuote);
+    const rows = db.prepare(sql).all(...args);
+    const rc = revCounts(rows.map((r) => r.id));
+    const items = rows.map((r) => shapeQuote(r, { revCount: rc[r.id] || 0 }));
 
     const stat = db.prepare(
       `SELECT status, COUNT(*) AS c FROM quotes ${u.role === 'customer' ? 'WHERE customer_id = ?' : ''} GROUP BY status`
@@ -599,7 +682,7 @@ async function handleApi(req, res, url) {
     const b = await readBody(req);
 
     const lead = b.lead || {};
-    const cfg = b.cfg || {};
+    const cfg = cleanCfg(b.cfg);
     const qty = Math.max(1, Math.round(Number(b.qty) || 1));
     const unit = Number(b.unit) || 0;
     const total = Number(b.total) || 0;
@@ -662,33 +745,208 @@ async function handleApi(req, res, url) {
     return json(res, 200, { ok: true, quote: shapeQuote(row) });
   }
 
+  /* ---------- 改单 ----------
+     客户改自己的单、业务员改客户的单（管理员只读）。
+     改完把「改了哪几项、从什么变成什么」追加一条到 quote_revisions，
+     报价单上默认折叠，点「查看修改记录」展开。 */
+  const FIELD_LABEL = {
+    company: '客户名称', contact: '联系人', phone: '联系电话', im: '微信',
+    email: '邮箱', city: '交付城市', due: '期望交期', memo: '用途备注',
+    qty: '数量'
+  };
+  const CFG_LABEL = {
+    type: '伞型', fabric: '伞面布', print: '印刷工艺', printColors: '印色数量',
+    printSides: '印刷面', ribs: '伞骨材质', ribcount: '骨数', shaft: '伞杆',
+    finish: '表面处理', handle: '伞头', handleshape: '伞头形态', tip: '伞珠',
+    tipshape: '伞珠形态', opening: '开收机构', strap: '收伞扎带',
+    label: '品牌标签', pack: '包装', rush: '加急', needDesign: '需要设计',
+    needSample: '需要打样'
+  };
+  /* 配置项的值是 id，要翻成人话才能放进修改记录里对比 */
+  function cfgText(key, v) {
+    const map = {
+      type: P.CATALOG.TYPES, fabric: P.CATALOG.FABRICS, print: P.CATALOG.PRINTS,
+      ribs: P.CATALOG.RIBS, ribcount: P.CATALOG.RIBCOUNTS, shaft: P.CATALOG.SHAFTS,
+      finish: P.CATALOG.FINISHES, handle: P.CATALOG.HANDLES,
+      handleshape: P.CATALOG.HANDLESHAPES, tip: P.CATALOG.TIPS,
+      tipshape: P.CATALOG.TIPSHAPES, opening: P.CATALOG.OPENINGS,
+      strap: P.CATALOG.STRAPS, label: P.CATALOG.LABELS, pack: P.CATALOG.PACKS
+    };
+    if (key === 'printSides') return Number(v) === 2 ? '双面' : '单面';
+    if (key === 'printColors') return Number(v) + ' 色';
+    if (key === 'rush' || key === 'needDesign' || key === 'needSample') return v ? '是' : '否';
+    const it = map[key] ? P.byId(map[key], v) : null;
+    return it ? it.name : String(v == null ? '' : v);
+  }
+
+  function diffOf(before, after) {
+    const out = [];
+    Object.keys(after).forEach((f) => {
+      const a = before[f] == null ? '' : String(before[f]);
+      const b = after[f] == null ? '' : String(after[f]);
+      if (a !== b) out.push({ f: FIELD_LABEL[f] || f, from: a, to: b });
+    });
+    return out;
+  }
+
+  function logRevision(row, u, changes) {
+    if (!changes.length) return;
+    db.prepare(`INSERT INTO quote_revisions
+      (quote_id, at, actor_role, actor_id, actor_name, actor_code, changes, n)
+      VALUES (?,?,?,?,?,?,?,?)`)
+      .run(row.id, nowISO(), u.role, u.id, u.name || '', u.code || '',
+        JSON.stringify(changes), changes.length);
+  }
+
   if (idm && (m === 'PATCH' || m === 'PUT')) {
     const u = currentUser(req);
     if (!u) return fail(res, 401, '未登录');
-    if (u.role === 'admin') return fail(res, 403, '管理员账号只查看订单，改状态请用业务员账号操作');
+    if (u.role === 'admin') return fail(res, 403, '管理员账号只查看订单，改单请用业务员账号操作');
     const b = await readBody(req);
     const row = db.prepare('SELECT * FROM quotes WHERE id = ?').get(Number(idm[1]));
     if (!row) return fail(res, 404, '报价单不存在');
+    if (u.role === 'customer' && row.customer_id !== u.id) return fail(res, 403, '无权修改他人报价单');
 
-    if (u.role === 'customer') {
-      if (row.customer_id !== u.id) return fail(res, 403, '无权修改他人报价单');
-      const now = nowISO();
-      db.prepare('UPDATE quotes SET im = ?, email = ?, city = ?, due = ?, memo = ?, updated_at = ? WHERE id = ?')
-        .run(String(b.im != null ? b.im : row.im || ''),
-          String(b.email != null ? b.email : row.email || ''),
-          String(b.city != null ? b.city : row.city || ''),
-          String(b.due != null ? b.due : row.due || ''), String(b.memo != null ? b.memo : row.memo || ''),
-          now, row.id);
-      return json(res, 200, { ok: true, quote: shapeQuote(db.prepare('SELECT * FROM quotes WHERE id = ?').get(row.id)) });
+    /* ---- 1. 客户信息（两种身份都能改，客户改自己的单是最常见的） ---- */
+    const pick = (k) => (b[k] != null ? String(b[k]).trim() : String(row[k] == null ? '' : row[k]));
+    const next = {
+      company: pick('company'), contact: pick('contact'), phone: pick('phone'),
+      im: pick('im'), email: pick('email'), city: pick('city'),
+      due: pick('due'), memo: pick('memo')
+    };
+
+    /* 这三项是下单的骨架，改空了会让报价单失去意义，直接挡回去。
+       只在「这次真的改了客户信息」时校验：老单据里可能本来就没填，
+       业务员单纯推一下跟进状态不该被它拦住。 */
+    const touchingLead = ['company', 'contact', 'phone', 'im', 'email', 'city', 'due', 'memo']
+      .some((k) => b[k] != null);
+    if (touchingLead && (!next.company || !next.contact || !next.phone)) {
+      return fail(res, 400, '客户名称、联系人、联系电话不能为空');
+    }
+    next.email = normEmail(next.email);
+    if (next.email && !isEmail(next.email)) {
+      return fail(res, 400, '邮箱格式不正确，请检查是否有 @ 和域名，例如 li@company.com');
+    }
+    if (!next.email && touchingLead) {
+      return fail(res, 400, '请填写客户邮箱，报价单与后续跟进都会用到');
     }
 
-    const status = b.status && STATUSES.indexOf(b.status) >= 0 ? b.status : row.status;
-    const action = String(b.action || ('状态改为「' + (STATUS_LABEL[status] || status) + '」'));
-    const repCode = String(b.repCode || row.rep_code || u.code || '');
-    const rep = db.prepare("SELECT * FROM users WHERE role='rep' AND code = ?").get(repCode);
-    db.prepare('UPDATE quotes SET status = ?, action = ?, rep_id = ?, rep_name = ?, rep_code = ?, updated_at = ? WHERE id = ?')
-      .run(status, action, rep ? rep.id : row.rep_id, rep ? rep.name : row.rep_name, repCode, nowISO(), row.id);
-    return json(res, 200, { ok: true, quote: shapeQuote(db.prepare('SELECT * FROM quotes WHERE id = ?').get(row.id)) });
+    const changes = diffOf({
+      company: row.company, contact: row.contact, phone: row.phone, im: row.im,
+      email: row.email, city: row.city, due: row.due, memo: row.memo
+    }, {
+      company: next.company, contact: next.contact, phone: next.phone, im: next.im,
+      email: next.email, city: next.city, due: next.due, memo: next.memo
+    });
+
+    /* ---- 2. 配置与数量（传了 cfg 才改配置，并重新算价，不信任前端报的金额） ---- */
+    let cfg = null, qty = Number(row.qty) || 0, unit = Number(row.unit) || 0, total = Number(row.total) || 0;
+    let summary = row.summary;
+    const wantQty = b.qty != null ? Math.max(1, Math.round(Number(b.qty) || 1)) : null;
+    if (b.cfg && typeof b.cfg === 'object') {
+      let oldCfg = {};
+      try { oldCfg = row.cfg ? JSON.parse(row.cfg) : {}; } catch (e) { oldCfg = {}; }
+      cfg = cleanCfg(Object.assign({}, oldCfg, b.cfg));
+      qty = Math.max(1, Math.round(Number(b.qty != null ? b.qty : cfg.qty) || 1));
+      cfg.qty = qty;
+      Object.keys(CFG_LABEL).forEach((k) => {
+        const was = cfgText(k, oldCfg[k]);
+        const now = cfgText(k, cfg[k]);
+        if (was !== now) changes.push({ f: CFG_LABEL[k], from: was, to: now });
+      });
+      if (Number(row.qty) !== qty) {
+        changes.push({ f: '数量', from: String(row.qty), to: String(qty) });
+      }
+      /* 服务端按同一份 pricing.js 重算，改完立刻是新价 */
+      const q = P.quote(cfg);
+      unit = q.unit; total = q.total;
+      summary = [
+        P.byId(P.CATALOG.TYPES, cfg.type).name,
+        P.byId(P.CATALOG.FABRICS, cfg.fabric).name,
+        P.byId(P.CATALOG.RIBS, cfg.ribs).name,
+        P.byId(P.CATALOG.HANDLES, cfg.handle).name,
+        P.byId(P.CATALOG.PACKS, cfg.pack).name
+      ].join(' · ');
+    } else if (wantQty && wantQty !== Number(row.qty)) {
+      /* 只改数量、没动配置：档位系数仍要按原有配置重算，
+         否则客户把 1000 支改成 2000 支，单价还停在旧档位上。 */
+      let oldCfg = {};
+      try { oldCfg = row.cfg ? JSON.parse(row.cfg) : {}; } catch (e) { oldCfg = {}; }
+      cfg = cleanCfg(Object.assign({}, oldCfg, { qty: wantQty }));
+      qty = wantQty;
+      const q2 = P.quote(cfg);
+      unit = q2.unit; total = q2.total;
+      changes.push({ f: '数量', from: String(row.qty), to: String(qty) });
+    }
+
+    /* ---- 3. 状态与归属（只有业务员能推，客户不能自己把单标成「已成单」） ---- */
+    let status = row.status, action = row.action;
+    let repId = row.rep_id, repName = row.rep_name, repCode = row.rep_code;
+    if (u.role === 'rep') {
+      const want = b.status && STATUSES.indexOf(b.status) >= 0 ? b.status : row.status;
+      if (want !== row.status) {
+        status = want;
+        action = String(b.action || ('状态改为「' + (STATUS_LABEL[status] || status) + '」'));
+        changes.push({
+          f: '跟进状态',
+          from: STATUS_LABEL[row.status] || row.status,
+          to: STATUS_LABEL[status] || status
+        });
+      } else if (b.action) {
+        action = String(b.action);
+      }
+
+      /* 认领：把单挂到某个业务员名下 */
+      if (b.repCode != null && String(b.repCode) !== String(row.rep_code || '')) {
+        const rep = db.prepare("SELECT * FROM users WHERE role='rep' AND code = ?").get(String(b.repCode));
+        if (rep) {
+          repId = rep.id; repName = rep.name; repCode = rep.code;
+          changes.push({ f: '归属业务员', from: row.rep_name || '客户自助', to: rep.name + '（' + rep.code + '）' });
+        }
+      }
+    } else if (b.memoNote) {
+      action = String(b.memoNote);
+    }
+
+    /* 只改了跟进备注、没改业务字段：照样要落库，不然备注就白写了 */
+    const touchedAction = action !== row.action;
+    if (!changes.length && !touchedAction) {
+      return json(res, 200, {
+        ok: true, quote: shapeQuote(row, { revCount: loadRevisions(row.id).length }),
+        revisions: loadRevisions(row.id), unchanged: true
+      });
+    }
+
+    db.prepare(`UPDATE quotes SET company = ?, contact = ?, phone = ?, im = ?, email = ?,
+        city = ?, due = ?, memo = ?, cfg = ?, qty = ?, unit = ?, total = ?,
+        summary = ?, status = ?, action = ?, rep_id = ?, rep_name = ?, rep_code = ?, updated_at = ?
+      WHERE id = ?`)
+      .run(next.company, next.contact, next.phone, next.im, next.email, next.city,
+        next.due, next.memo,
+        cfg ? JSON.stringify(cfg) : row.cfg, qty, unit, total,
+        summary, status, action, repId, repName, repCode, nowISO(), row.id);
+
+    logRevision(row, u, changes);
+
+    const fresh = db.prepare('SELECT * FROM quotes WHERE id = ?').get(row.id);
+    const revs = loadRevisions(row.id);
+    return json(res, 200, {
+      ok: true,
+      quote: shapeQuote(fresh, { revCount: revs.length }),
+      revisions: revs,
+      changed: changes.length
+    });
+  }
+
+  /* 单独读修改记录：台账上点「记录」时按需拉，不拖慢列表首屏 */
+  const revm = p.match(/^\/quotes\/(\d+)\/revisions$/);
+  if (revm && m === 'GET') {
+    const u = currentUser(req);
+    if (!u) return fail(res, 401, '未登录');
+    const row = db.prepare('SELECT * FROM quotes WHERE id = ?').get(Number(revm[1]));
+    if (!row) return fail(res, 404, '报价单不存在');
+    if (u.role === 'customer' && row.customer_id !== u.id) return fail(res, 403, '无权查看他人报价单');
+    return json(res, 200, { ok: true, revisions: loadRevisions(row.id) });
   }
 
   /* ---------- 管理员：业务员账号管理 ---------- */

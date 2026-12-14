@@ -346,6 +346,62 @@ const MANUAL = {
   ' 秒服务器还没回应（': 's and the server has not answered (',
   '）。接口本身可能是好的，只是这条线路此刻太慢；请稍等几秒再点一次。':
     '). The API itself is probably fine — this route is just slow right now. Give it a few seconds and try again.',
+
+  /* ---- 改单（客户改自己的单 / 业务员改客户的单）与修改记录 ----
+     这一块几乎全是 JS 拼出来的句子，页面扫描扫不到，
+     整句（含动态数字前后的碎片）必须手工入表。 */
+  '修改记录：这张报价单改过 ': 'Change log: this quotation has been edited ',
+  '点开查看每次改了哪几项': 'Tap to see exactly what changed each time',
+  '收起': 'Collapse',
+  ' · 改了 ': ' · changed ',
+  /* 带前导「 · 」的整句必须单独入表：词表按长度倒序匹配，
+     ' · 改了 '（5 字）会抢在 '改了 1 项' 前面，结果剩个「 项」→ "changed 1 items" */
+  ' · 改了 1 项': ' · changed 1 item',
+  '改了 1 项': 'changed 1 item',
+  '改了 ': 'changed ',
+  ' 项': ' items',
+  /* 台账「下单时间」格里的修改次数小签（含 title 悬停说明），两头都是空格，
+     必须整句入表，否则英文里会剩下「改过 10  times」这种两头中文 */
+  '改过 1 次': 'Edited once',
+  '改过 ': 'Edited ',
+  ' 次': ' times',
+  '这张单改过 ': 'This quotation has been edited ',
+  ' 次，点开可看每次改了什么':
+    ' times — open it to see what changed each time',
+  '（空）': '(empty)',
+  '下单时间：': 'Order placed: ',
+  '最近更新：': 'Last updated: ',
+  '出具日期：': 'Issued on: ',
+  '正在修改 ': 'Editing ',
+  '正在修改报价单 ': 'Editing quotation ',
+  '改完点右侧「保存修改」。系统会记下这次改了哪几项、从什么变成什么，可在报价单里翻看。':
+    'Tap “Save changes” on the right when you are done. The system records which items changed and from what to what, and you can review it in the quotation.',
+  '取消': 'Cancel',
+  '正在读取…': 'Loading…',
+  '接口本身可能是好的，只是这条线路此刻太慢；请稍等几秒再点一次。':
+    'The API itself is probably fine — this route is just slow right now. Please wait a few seconds and tap again.',
+  '，改完点顶部「保存修改」': ' — tap "Save changes" at the top when you are done',
+  '修改这张单': 'Edit this order',
+  '保存修改': 'Save changes',
+  '正在保存…': 'Saving…',
+  '已退出改单，配置回到当前下单页':
+    'Edit cancelled — the configurator is back to a new quote',
+  '已保存 ': 'Saved ',
+  '已保存 1 处修改，': 'Saved 1 change — ',
+  ' 处修改，': ' changes — ',
+  ' 已更新': ' is now updated',
+  '内容没有变化，': 'Nothing changed — ',
+  ' 保持原样': ' stays as it was',
+  '客户名称、联系人、联系电话不能为空':
+    'Customer name, contact person and phone cannot be empty',
+  '跟进状态': 'Follow-up status',
+  '归属业务员': 'Owning sales rep',
+  '伞头形态': 'Handle shape',
+  '伞珠形态': 'Tip shape',
+  '加急': 'Rush',
+  '需要设计': 'Design service',
+  '需要打样': 'Pre-production sample',
+  '报价人：': 'Quoted by: ',
 };
 
 for (const k of Object.keys(MANUAL)) put(k, MANUAL[k], 'manual');

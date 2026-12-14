@@ -360,6 +360,18 @@
 <!-- ===================== 主体：选配 + 报价 ===================== -->
 <main class="wrap layout screen-only view" id="config" data-view-block="config">
 
+  <!-- 改单模式：从报价单弹层点「修改这张单」后出现在这里 -->
+  <div class="edit-bar" id="editBar" hidden>
+    <div class="edit-bar-txt">
+      <b>正在修改报价单 <span id="editNo">—</span></b>
+      <span>改完点右侧「保存修改」。系统会记下这次改了哪几项、从什么变成什么，可在报价单里翻看。</span>
+    </div>
+    <div class="edit-bar-acts">
+      <button type="button" class="btn ghost" id="btnEditCancel">取消</button>
+      <button type="button" class="btn primary" id="btnEditSave">保存修改</button>
+    </div>
+  </div>
+
   <div class="config">
 
     <section class="panel" data-step="1">
@@ -931,6 +943,7 @@
     <div class="sheet" id="sheetBody"><!-- JS 填充 --></div>
     <div class="modal-foot screen-only">
       <button class="btn ghost" id="btnBackAdjust" data-close>继续调整</button>
+      <button class="btn ghost" id="btnEditOrder">修改这张单</button>
       <button class="btn ghost" id="btnPrint" hidden>打印 / 存为 PDF</button>
       <button class="btn primary" id="btnConfirm">确定下单</button>
       <button class="btn primary" id="btnCloseDone" hidden>关闭</button>
