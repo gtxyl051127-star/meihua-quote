@@ -9,7 +9,7 @@
      地址与 assets/config.js 里的 apiBase 一致；同源部署时这几行不起作用。 -->
 <link rel="preconnect" href="https://meihualong.serveousercontent.com" crossorigin>
 <link rel="dns-prefetch" href="https://meihualong.serveousercontent.com">
-<link rel="stylesheet" href="assets/styles.css?v=20261213">
+<link rel="stylesheet" href="assets/styles.css?v=20261214">
 <script>
 /* 启动占位的「要不要显示」必须在 CSS 之前定下来，否则会先画出来再撤，
    没登录的人每次打开都要闪一下遮罩。
@@ -956,7 +956,7 @@
 <!-- 5 个脚本合成 1 个：serveo 隧道把并发请求串行化，每多一个请求就多约 0.5 秒。
        合成后冷启动只要 3 次往返（html / css / js），而不是 7 次。
        源文件仍在 assets/ 下各自保留，重新合并：node data/build_bundle.cjs -->
-<script defer src="assets/bundle.js?v=20261213" onerror="window.__plumBundleOk=false"></script>
+<script defer src="assets/bundle.js?v=20261214" onerror="window.__plumBundleOk=false"></script>
 <script>
 /* bundle.js 拉不到时的兜底：直接按原顺序加载 5 个源文件。
    教训 —— 2026-12-13 那次「网页很卡、点了没反应」，实际是部署脚本漏拷了
@@ -969,7 +969,7 @@
     if (window.I18N && window.UmbrellaPricing && window.PLUM_CONFIG) return; // 已经跑起来了
     window.__plumFallbackRunning = true;
     var files = ['assets/config.js', 'assets/i18n.dict.js', 'assets/i18n.js',
-      'assets/pricing.js', 'assets/app.js?v=20261213'];
+      'assets/pricing.js', 'assets/app.js?v=20261214'];
     (function next(i) {
       if (i >= files.length) { loaded = true; return; }
       var s = document.createElement('script');
